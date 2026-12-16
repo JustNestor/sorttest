@@ -283,7 +283,9 @@ impl DataSpec {
             ));
         }
         if self.segments.is_empty() {
-            return Err(SpecError::Invalid("at least one segment is required".into()));
+            return Err(SpecError::Invalid(
+                "at least one segment is required".into(),
+            ));
         }
         let mut sum = 0.0;
         for (i, s) in self.segments.iter().enumerate() {
@@ -358,7 +360,12 @@ pub fn generate_keys(spec: &DataSpec) -> Vec<u32> {
             acc += seg.fraction;
             ((acc * n as f64).round() as usize).clamp(start, n)
         };
-        apply_pattern(&mut keys[start..end], seg, spec.perturbation_ratio, &mut rng);
+        apply_pattern(
+            &mut keys[start..end],
+            seg,
+            spec.perturbation_ratio,
+            &mut rng,
+        );
         start = end;
     }
     keys

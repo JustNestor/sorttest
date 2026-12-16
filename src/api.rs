@@ -19,8 +19,8 @@ use tower_http::trace::TraceLayer;
 
 use crate::bench::{self, AlgoResult, RunOpts};
 use crate::data::{
-    default_segments, AnyData, DataFeatures, DataSpec, ElemType, Pattern, Segment, SpecError,
-    Keyed, Record128, MAX_N,
+    default_segments, AnyData, DataFeatures, DataSpec, ElemType, Keyed, Pattern, Record128,
+    Segment, SpecError, MAX_N,
 };
 use crate::jobs::{
     to_csv, BusyGuard, DeleteOutcome, ExperimentPlan, JobError, JobManager, Profile,
@@ -65,7 +65,10 @@ struct ErrorBody {
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn next_request_id() -> String {
-    format!("req-{:06x}", REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed) + 1)
+    format!(
+        "req-{:06x}",
+        REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed) + 1
+    )
 }
 
 impl fmt::Display for ApiError {
@@ -458,7 +461,9 @@ pub fn decode_frame(buf: &[u8]) -> Result<AnyData, ApiError> {
     let elem = ElemType::from_code(buf[4])
         .ok_or_else(|| ApiError::BadRequest(format!("unknown element type code {}", buf[4])))?;
     if buf[5..8] != [0, 0, 0] {
-        return Err(ApiError::BadRequest("reserved header bytes must be 0".into()));
+        return Err(ApiError::BadRequest(
+            "reserved header bytes must be 0".into(),
+        ));
     }
     let n = u64::from_le_bytes(buf[8..16].try_into().unwrap());
     if n < 2 {
@@ -668,7 +673,7 @@ async fn sort(
     let out = blocking(guard, move || compute_sort(job)).await?;
 
     if let Some(reason) = out.result.skipped.clone() {
-        return Err(if algo.max_n().map_or(false, |m| out.n > m) {
+        return Err(if algo.max_n().is_some_and(|m| out.n > m) {
             ApiError::Unprocessable(reason)
         } else {
             ApiError::Internal(format!("{}: {reason}", algo.name()))
@@ -760,11 +765,7 @@ async fn experiment_csv(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let csv = to_csv(&st.jobs.results(&id)?);
-    Ok((
-        [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
-        csv,
-    )
-        .into_response())
+    Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8")], csv).into_response())
 }
 
 async fn delete_experiment(
@@ -816,9 +817,8 @@ fn compute_transport(
         let e_bin = t.elapsed();
 
         let t = Instant::now();
-        let back = black_box(
-            decode_frame(&b).map_err(|e| format!("binary round trip failed: {e}"))?,
-        );
+        let back =
+            black_box(decode_frame(&b).map_err(|e| format!("binary round trip failed: {e}"))?);
         let d_bin = t.elapsed();
         drop(back);
 
@@ -879,7 +879,7 @@ async fn transport_bench(
         )));
     }
     let algo = dto.algorithm.unwrap_or(Algo::StdUnstable);
-    if algo.max_n().map_or(false, |m| spec.n > m) {
+    if algo.max_n().is_some_and(|m| spec.n > m) {
         return Err(ApiError::Unprocessable(format!(
             "n = {} exceeds the limit for {}",
             spec.n,

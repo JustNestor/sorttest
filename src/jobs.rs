@@ -145,9 +145,7 @@ impl fmt::Display for JobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             JobError::NotFound => f.write_str("experiment not found"),
-            JobError::Busy => {
-                f.write_str("another experiment or measurement is already running")
-            }
+            JobError::Busy => f.write_str("another experiment or measurement is already running"),
             JobError::NotFinished(s) => write!(f, "experiment is not finished (state: {s:?})"),
         }
     }

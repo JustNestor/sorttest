@@ -24,7 +24,13 @@ async fn send(app: &Router, req: Request<Body>) -> (StatusCode, HeaderMap, Vec<u
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status();
     let headers = resp.headers().clone();
-    let bytes = resp.into_body().collect().await.unwrap().to_bytes().to_vec();
+    let bytes = resp
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes()
+        .to_vec();
     (status, headers, bytes)
 }
 
@@ -156,7 +162,11 @@ async fn invalid_specs_are_rejected() {
     assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 
     // кардинальність більша за n -> 422
-    let (s, _, b) = send(&app, post(json!({ "elem": "u32", "n": 10, "cardinality": 11 }))).await;
+    let (s, _, b) = send(
+        &app,
+        post(json!({ "elem": "u32", "n": 10, "cardinality": 11 })),
+    )
+    .await;
     assert_error(s, &b, StatusCode::UNPROCESSABLE_ENTITY, "unprocessable");
 
     // надто великий n -> 422
@@ -278,7 +288,12 @@ async fn binary_round_trip_for_every_element_type() {
             .body(Body::from(encode_frame(&data)))
             .unwrap();
         let (s, h, b) = send(&app, req).await;
-        assert_eq!(s, StatusCode::OK, "{elem:?}: {}", String::from_utf8_lossy(&b));
+        assert_eq!(
+            s,
+            StatusCode::OK,
+            "{elem:?}: {}",
+            String::from_utf8_lossy(&b)
+        );
         assert!(h.contains_key("x-sortlab-comparisons"));
         assert_eq!(h["x-sortlab-n"], "3000");
 
@@ -369,7 +384,11 @@ fn tiny_plan() -> Value {
 #[tokio::test]
 async fn experiment_lifecycle() {
     let app = app();
-    let (s, h, b) = send(&app, json_req(Method::POST, "/api/experiments", &tiny_plan())).await;
+    let (s, h, b) = send(
+        &app,
+        json_req(Method::POST, "/api/experiments", &tiny_plan()),
+    )
+    .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{}", String::from_utf8_lossy(&b));
     let created = parse(&b);
     let id = created["id"].as_str().unwrap().to_string();
@@ -394,7 +413,10 @@ async fn experiment_lifecycle() {
 
     let (s, h, b) = send(&app, get_req(&format!("/api/experiments/{id}/results.csv"))).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(h[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/csv"));
+    assert!(h[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/csv"));
     let csv = String::from_utf8(b).unwrap();
     assert_eq!(csv.lines().count(), 1 + 3 * 3);
     assert!(csv.contains("\"pair, few keys\""));
@@ -445,7 +467,10 @@ async fn invalid_plans_are_rejected() {
     ] });
     let (s, _, b) = send(&app, post(unrealizable)).await;
     assert_error(s, &b, StatusCode::UNPROCESSABLE_ENTITY, "unprocessable");
-    assert!(parse(&b)["message"].as_str().unwrap().contains("profiles[1]"));
+    assert!(parse(&b)["message"]
+        .as_str()
+        .unwrap()
+        .contains("profiles[1]"));
 }
 
 #[tokio::test]
@@ -475,7 +500,10 @@ async fn second_experiment_while_busy_is_409_and_cancel_works() {
 
     // скасування: 202, якщо ще виконується, інакше задача вже завершилась
     let (s, _, _) = send(&app, delete_req(&format!("/api/experiments/{id}"))).await;
-    assert!(s == StatusCode::ACCEPTED || s == StatusCode::NO_CONTENT, "{s}");
+    assert!(
+        s == StatusCode::ACCEPTED || s == StatusCode::NO_CONTENT,
+        "{s}"
+    );
     if s == StatusCode::ACCEPTED {
         let end = wait_for_end(&app, &id).await;
         let state = end["state"].as_str().unwrap();
@@ -487,7 +515,11 @@ async fn second_experiment_while_busy_is_409_and_cancel_works() {
 
 /// Лише детерміновані поля: ознаки даних і лічильники (без часів).
 async fn deterministic_projection(app: &Router) -> Value {
-    let (s, _, b) = send(app, json_req(Method::POST, "/api/experiments", &tiny_plan())).await;
+    let (s, _, b) = send(
+        app,
+        json_req(Method::POST, "/api/experiments", &tiny_plan()),
+    )
+    .await;
     assert_eq!(s, StatusCode::ACCEPTED);
     let id = parse(&b)["id"].as_str().unwrap().to_string();
     assert_eq!(wait_for_end(app, &id).await["state"], "done");
