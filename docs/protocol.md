@@ -39,7 +39,7 @@
 ]
 ```
 
-Імена алгоритмів: `insertion`, `merge`, `quick`, `heap`, `std_unstable`, `std_stable`.
+Імена алгоритмів: `insertion`, `merge`, `quick`, `heap`, `radix`, `std_unstable`, `std_stable`. Для `radix` порівнянь немає (`comparisons: 0`) — це не-компараторне сортування.
 Для `std_*` переміщення не рахуються (`counts_moves: false`).
 
 ### POST `/api/data/features`
@@ -111,7 +111,7 @@
 }
 ```
 
-`algorithms` за замовчуванням — усі шість. Відповідь `202 Accepted` із заголовком
+`algorithms` за замовчуванням — усі сім. Відповідь `202 Accepted` із заголовком
 `Location: /api/experiments/{id}`:
 
 ```json

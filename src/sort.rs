@@ -68,16 +68,18 @@ pub enum Algo {
     Merge,
     Quick,
     Heap,
+    Radix,
     StdUnstable,
     StdStable,
 }
 
 impl Algo {
-    pub const ALL: [Algo; 6] = [
+    pub const ALL: [Algo; 7] = [
         Algo::Insertion,
         Algo::Merge,
         Algo::Quick,
         Algo::Heap,
+        Algo::Radix,
         Algo::StdUnstable,
         Algo::StdStable,
     ];
@@ -88,13 +90,17 @@ impl Algo {
             Algo::Merge => "merge",
             Algo::Quick => "quick",
             Algo::Heap => "heap",
+            Algo::Radix => "radix",
             Algo::StdUnstable => "std_unstable",
             Algo::StdStable => "std_stable",
         }
     }
 
     pub fn stable(self) -> bool {
-        matches!(self, Algo::Insertion | Algo::Merge | Algo::StdStable)
+        matches!(
+            self,
+            Algo::Insertion | Algo::Merge | Algo::Radix | Algo::StdStable
+        )
     }
 
     /// Теоретична додаткова пам'ять (для таблиці в тексті; не вимірюється).
@@ -102,7 +108,7 @@ impl Algo {
         match self {
             Algo::Insertion | Algo::Heap => "O(1)",
             Algo::Quick | Algo::StdUnstable => "O(log n)",
-            Algo::Merge | Algo::StdStable => "O(n)",
+            Algo::Merge | Algo::Radix | Algo::StdStable => "O(n)",
         }
     }
 
@@ -124,6 +130,7 @@ impl Algo {
             Algo::Merge => merge_sort(v, p),
             Algo::Quick => quicksort(v, p),
             Algo::Heap => heapsort(v, p),
+            Algo::Radix => radix_sort(v, p),
             Algo::StdUnstable => v.sort_unstable_by(|a, b| Probe::cmp(&mut *p, a, b)),
             Algo::StdStable => v.sort_by(|a, b| Probe::cmp(&mut *p, a, b)),
         }
@@ -302,6 +309,42 @@ fn heapsort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
         p.moved(2);
         sift_down(v, 0, end, p);
     }
+}
+
+// ───────────────────────────── radix sort ─────────────────────────────
+
+/// LSD radix за байтами ключа: 4 стабільні проходи по 8 біт, без жодного
+/// порівняння (`comparisons` лишається 0 — це не-компараторне сортування).
+/// Буфер на n елементів; 4 проходи ping-pong завершуються у вихідному масиві.
+fn radix_sort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
+    let n = v.len();
+    if n < 2 {
+        return;
+    }
+    let mut buf: Vec<T> = v.to_vec();
+    let mut src: &mut [T] = v;
+    let mut dst: &mut [T] = &mut buf;
+    for shift in [0_u32, 8, 16, 24] {
+        let mut count = [0usize; 256];
+        for x in src.iter() {
+            count[((x.key() >> shift) & 0xFF) as usize] += 1;
+        }
+        let mut pos = 0usize;
+        for c in count.iter_mut() {
+            let t = *c;
+            *c = pos;
+            pos += t;
+        }
+        for x in src.iter() {
+            let b = ((x.key() >> shift) & 0xFF) as usize;
+            dst[count[b]] = *x;
+            count[b] += 1;
+        }
+        p.moved(n as u64);
+        std::mem::swap(&mut src, &mut dst);
+    }
+    // після парної кількості проходів результат знову в `v` (src вказує туди)
+    debug_assert!(std::ptr::eq(src.as_ptr(), v.as_ptr()));
 }
 
 // ───────────────────────────── тести ─────────────────────────────

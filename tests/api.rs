@@ -96,16 +96,19 @@ async fn health_is_ok() {
 }
 
 #[tokio::test]
-async fn algorithms_lists_all_six() {
+async fn algorithms_lists_all_seven() {
     let app = app();
     let (s, _, b) = send(&app, get_req("/api/algorithms")).await;
     assert_eq!(s, StatusCode::OK);
     let v = parse(&b);
     let list = v.as_array().unwrap();
-    assert_eq!(list.len(), 6);
+    assert_eq!(list.len(), 7);
     let merge = list.iter().find(|a| a["name"] == "merge").unwrap();
     assert_eq!(merge["stable"], true);
     assert_eq!(merge["extra_memory"], "O(n)");
+    let radix = list.iter().find(|a| a["name"] == "radix").unwrap();
+    assert_eq!(radix["stable"], true);
+    assert_eq!(radix["counts_moves"], true);
 }
 
 #[tokio::test]

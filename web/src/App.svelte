@@ -145,10 +145,10 @@
   let profiles = $state<ProfileReq[]>([]);
   let profileNote = $state('');
 
-  let algos = $state<Algo[]>(['merge', 'quick', 'heap', 'std_unstable', 'std_stable']);
+  let algos = $state<Algo[]>(['merge', 'quick', 'heap', 'radix', 'std_unstable', 'std_stable']);
   let repeats = $state(15);
   let warmup = $state(3);
-  let baseline = $state<Algo>('std_unstable');
+  let baseline = $state<Algo>('merge');
 
   let jobId = $state<string | null>(null);
   let status = $state<JobStatus | null>(null);

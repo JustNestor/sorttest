@@ -31,7 +31,7 @@ impl Default for RunOpts {
         RunOpts {
             repeats: DEFAULT_REPEATS,
             warmup: DEFAULT_WARMUP,
-            baseline: Algo::StdUnstable,
+            baseline: Algo::Merge,
         }
     }
 }
@@ -53,7 +53,7 @@ impl RunOpts {
         Ok(RunOpts {
             repeats,
             warmup,
-            baseline: baseline.unwrap_or(Algo::StdUnstable),
+            baseline: baseline.unwrap_or(Algo::Merge),
         })
     }
 }
@@ -495,7 +495,13 @@ mod tests {
         assert!(cell.verdict.is_some());
         for r in &cell.results {
             assert!(r.skipped.is_none(), "{:?}", r.algorithm);
-            assert!(r.comparisons.unwrap() > 0);
+            if r.algorithm == Algo::Radix {
+                // не-компараторне сортування: порівнянь немає взагалі
+                assert_eq!(r.comparisons, Some(0));
+                assert_eq!(r.moves, Some(4 * 500));
+            } else {
+                assert!(r.comparisons.unwrap() > 0);
+            }
             assert_eq!(r.samples_ns.len(), 3);
         }
         let merge = cell

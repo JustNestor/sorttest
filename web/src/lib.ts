@@ -31,7 +31,7 @@ const BASE: string = import.meta.env.VITE_API_BASE ?? '';
 
 // ───────────────────────────── типи ─────────────────────────────
 
-export type Algo = 'insertion' | 'merge' | 'quick' | 'heap' | 'std_unstable' | 'std_stable';
+export type Algo = 'insertion' | 'merge' | 'quick' | 'heap' | 'radix' | 'std_unstable' | 'std_stable';
 export type ElemType = 'u32' | 'pair' | 'record128';
 export type Pattern = 'random' | 'sorted' | 'reversed' | 'nearly_sorted';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -44,13 +44,14 @@ export const JOB_STATE_LABEL: Record<JobState, string> = {
   cancelled: 'скасовано',
 };
 
-export const ALL_ALGOS: Algo[] = ['insertion', 'merge', 'quick', 'heap', 'std_unstable', 'std_stable'];
+export const ALL_ALGOS: Algo[] = ['insertion', 'merge', 'quick', 'heap', 'radix', 'std_unstable', 'std_stable'];
 
 export const ALGO_LABEL: Record<Algo, string> = {
   insertion: 'insertion',
   merge: 'merge',
   quick: 'quick',
   heap: 'heap',
+  radix: 'radix',
   std_unstable: 'sort_unstable (pdq)',
   std_stable: 'sort (stable)',
 };
@@ -60,6 +61,7 @@ export const ALGO_SHORT: Record<Algo, string> = {
   merge: 'merge',
   quick: 'quick',
   heap: 'heap',
+  radix: 'radix',
   std_unstable: 'pdq',
   std_stable: 'std',
 };
@@ -69,6 +71,7 @@ export const ALGO_COLOR: Record<Algo, string> = {
   merge: '#3b82f6',
   quick: '#ef4444',
   heap: '#a855f7',
+  radix: '#0891b2',
   std_unstable: '#10b981',
   std_stable: '#f59e0b',
 };
