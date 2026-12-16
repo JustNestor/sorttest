@@ -1,0 +1,91 @@
+{
+  "cells": [
+    {
+      "algorithms": [
+        {
+          "algorithm": "merge",
+          "comparisons": 3878,
+          "moves": 6388
+        },
+        {
+          "algorithm": "quick",
+          "comparisons": 5304,
+          "moves": 4033
+        },
+        {
+          "algorithm": "heap",
+          "comparisons": 7401,
+          "moves": 8074
+        }
+      ],
+      "features": {
+        "distinct": 500,
+        "distinct_ratio": 1.0,
+        "inversion_ratio": 0.5001923847695391,
+        "inversions": 62399,
+        "n": 500,
+        "runs": 246,
+        "sorted_pair_ratio": 0.5090180360721442
+      },
+      "label": "random"
+    },
+    {
+      "algorithms": [
+        {
+          "algorithm": "merge",
+          "comparisons": 2216,
+          "moves": 4432
+        },
+        {
+          "algorithm": "quick",
+          "comparisons": 3092,
+          "moves": 936
+        },
+        {
+          "algorithm": "heap",
+          "comparisons": 7756,
+          "moves": 8708
+        }
+      ],
+      "features": {
+        "distinct": 500,
+        "distinct_ratio": 1.0,
+        "inversion_ratio": 0.0,
+        "inversions": 0,
+        "n": 500,
+        "runs": 1,
+        "sorted_pair_ratio": 1.0
+      },
+      "label": "sorted"
+    },
+    {
+      "algorithms": [
+        {
+          "algorithm": "merge",
+          "comparisons": 2076,
+          "moves": 3393
+        },
+        {
+          "algorithm": "quick",
+          "comparisons": 1975,
+          "moves": 1677
+        },
+        {
+          "algorithm": "heap",
+          "comparisons": 3795,
+          "moves": 4038
+        }
+      ],
+      "features": {
+        "distinct": 10,
+        "distinct_ratio": 0.03333333333333333,
+        "inversion_ratio": 0.4291192865105909,
+        "inversions": 19246,
+        "n": 300,
+        "runs": 138,
+        "sorted_pair_ratio": 0.5418060200668896
+      },
+      "label": "pair, few keys"
+    }
+  ]
+}
