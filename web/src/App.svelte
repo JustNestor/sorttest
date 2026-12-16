@@ -981,9 +981,8 @@
 
       {#if status}
         <div class="mt-4">
-          <div class="mb-1 flex justify-between text-xs text-zinc-500">
-            <span>Задача {status.id}: {JOB_STATE_LABEL[status.state]}</span>
-            <span>{status.done} / {status.total}</span>
+          <div class="mb-1 text-right text-xs text-zinc-500">
+            {status.done} / {status.total}
           </div>
           <div class="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
             <div
