@@ -687,6 +687,85 @@ export function sortedPct(c: CellResult): number {
   return Math.round(f * 100);
 }
 
+
+// ═══════════════════════════ сценарії дослідницьких питань ═══════════════════════════
+
+export interface Scenario {
+  id: string;
+  label: string;
+  question: string;
+  mode: 'sweep' | 'grid';
+  sweep?: { elems: ElemType[]; sizesText: string; patternIds: string[]; cardText: string };
+  grid?: { elem: ElemType; n: number; cardText: string; sortedText: string };
+}
+
+export const SCENARIOS: Scenario[] = [
+  {
+    id: 'q1', label: 'Q1 · Кардинальність × відсортованість',
+    question: 'Як дублікати (k) і частка відсортованого змінюють переможця на одному n?',
+    mode: 'grid',
+    grid: { elem: 'u32', n: 100_000, cardText: 'distinct, 1000, 10', sortedText: '0, 25, 50, 75, 100' },
+  },
+  {
+    id: 'q2', label: 'Q2 · Масштаб n і патерни',
+    question: 'Як переможець і ns/елем залежать від n для випадкових, відсортованих, зворотних і майже відсортованих даних?',
+    mode: 'sweep',
+    sweep: { elems: ['u32'], sizesText: '1000, 10000, 100000, 1000000', patternIds: ['random', 'sorted', 'reversed', 'nearly1', 'nearly5'], cardText: 'distinct' },
+  },
+  {
+    id: 'q3', label: 'Q3 · Тип елемента',
+    question: 'Як розмір елемента (u32 / pair / record128) змінює порядок алгоритмів?',
+    mode: 'sweep',
+    sweep: { elems: ['u32', 'pair', 'record128'], sizesText: '100000', patternIds: ['random', 'nearly1'], cardText: 'distinct, 10' },
+  },
+  {
+    id: 'q4', label: 'Q4 · Майже відсортовані та серії',
+    question: 'Чи виграють адаптивні алгоритми на майже відсортованих даних і серіях?',
+    mode: 'sweep',
+    sweep: { elems: ['u32'], sizesText: '100000', patternIds: ['nearly1', 'nearly5', 'runs16', 'runs256'], cardText: 'distinct' },
+  },
+];
+
+/** Короткий опис набору профілів: «48 профілів: 2 типи × 4 n × 5 патернів × 3 k». */
+export function profileSummary(specs: { elem: ElemType; n: number; cardinality?: number | null; segments?: { pattern: Pattern; fraction: number }[] }[]): string {
+  if (!specs.length) return 'профілів немає';
+  const uniq = (xs: (string | number)[]) => [...new Set(xs)];
+  const parts = [specs.length + ' профілів'];
+  const elems = uniq(specs.map((s) => ELEM_LABEL[s.elem]));
+  if (elems.length > 1) parts.push(`${elems.length} типи`);
+  const ns = uniq(specs.map((s) => s.n)).sort((a, b) => Number(a) - Number(b));
+  if (ns.length > 1) parts.push(`${ns.length} n`);
+  else parts.push(`n=${fmtInt(Number(ns[0]))}`);
+  const pats = uniq(specs.flatMap((s) => (s.segments ?? []).map((x) => x.pattern)));
+  if (pats.length > 1) parts.push(`${pats.length} патернів`);
+  const cards = uniq(specs.map((s) => (s.cardinality == null ? 'distinct' : `k=${s.cardinality}`)));
+  if (cards.length > 1) parts.push(`${cards.length} кардинальності`);
+  return parts.join(' · ');
+}
+
+/** Markdown-зведення клітинок (для вставки в текст курсової). */
+export function markdownSummary(cells: CellResult[]): string {
+  const lines = ['# SortLab — зведення результатів', '',
+    '| Профіль | n | Переможець | × відносно бази | Медіана переможця |', '|---|---|---|---|---|'];
+  for (const c of cells) {
+    const v = c.verdict;
+    const winner = !v ? '—' : v.outcome === 'tie' ? `нічия (${v.algorithms.map((a) => ALGO_SHORT[a]).join('/')})` : ALGO_SHORT[v.algorithms[0]];
+    const wr = v?.outcome === 'winner' ? c.results.find((r) => r.algorithm === v.algorithms[0]) : undefined;
+    lines.push(`| ${c.label.replaceAll('|', '/')} | ${fmtInt(c.spec.n)} | ${winner} | ${wr?.speedup != null ? '×' + wr.speedup.toFixed(2) : '—'} | ${fmtNs(wr?.time_ns?.median)} |`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+/** Завантажує PNG активного ECharts-графіка (шукає `data-chart="<name>"`). */
+export function downloadChartPng(name: string, file: string): boolean {
+  const el = document.querySelector(`[data-chart="${name}"]`);
+  const inst = el ? echarts.getInstanceByDom(el as HTMLElement) : undefined;
+  const url = inst?.getDataURL({ type: 'png', pixelRatio: 2 });
+  if (!url) return false;
+  const a = document.createElement('a'); a.href = url; a.download = file; a.click();
+  return true;
+}
+
 // ═══════════════════════════ графіки (Svelte action) ═══════════════════════════
 
 export type ChartOption = Record<string, unknown>;
