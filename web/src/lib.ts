@@ -221,30 +221,6 @@ export interface SortResponse {
   result: AlgoResult;
 }
 
-export interface TransportReq {
-  spec: DataSpec;
-  repeats?: number;
-  algorithm?: Algo;
-}
-
-export interface FormatStats {
-  bytes: number;
-  bytes_per_elem: number;
-  encode_ns_median: number;
-  decode_ns_median: number;
-}
-
-export interface TransportResponse {
-  elem: ElemType;
-  n: number;
-  repeats: number;
-  json: FormatStats;
-  binary: FormatStats;
-  size_ratio_json_over_binary: number;
-  sort_algorithm: Algo;
-  sort_median_ns: number | null;
-}
-
 export interface AlgorithmInfo {
   name: Algo;
   stable: boolean;
@@ -311,7 +287,6 @@ export const api = {
   experimentResults: (id: string) =>
     request<ExperimentResults>('GET', `/api/experiments/${id}/results`),
   cancelExperiment: (id: string) => request<unknown>('DELETE', `/api/experiments/${id}`),
-  transport: (req: TransportReq) => request<TransportResponse>('POST', '/api/transport/bench', req),
 };
 
 export const csvUrl = (id: string) => `${BASE}/api/experiments/${id}/results.csv`;
@@ -343,13 +318,6 @@ export function fmtNum(n: number | null | undefined, digits = 3): string {
 export function fmtPct(ratio: number | null | undefined, digits = 1): string {
   if (ratio == null || !Number.isFinite(ratio)) return '—';
   return `${(ratio * 100).toFixed(digits)}%`;
-}
-
-export function fmtBytes(b: number): string {
-  if (b < 1024) return `${b} Б`;
-  if (b < 1024 ** 2) return `${(b / 1024).toFixed(1)} КіБ`;
-  if (b < 1024 ** 3) return `${(b / 1024 ** 2).toFixed(1)} МіБ`;
-  return `${(b / 1024 ** 3).toFixed(2)} ГіБ`;
 }
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

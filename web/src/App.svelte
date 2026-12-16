@@ -20,7 +20,6 @@
     draftIssues,
     draftToSpec,
     errorMessage,
-    fmtBytes,
     fmtInt,
     fmtNs,
     fmtNum,
@@ -56,16 +55,14 @@
     SortResponse,
     SpecDraft,
     SweepResult,
-    TransportResponse,
   } from './lib';
 
   // ═════════════════════════════ загальне ═════════════════════════════
 
-  type Tab = 'experiment' | 'sort' | 'transport';
+  type Tab = 'experiment' | 'sort';
   const TABS: { id: Tab; label: string }[] = [
     { id: 'experiment', label: 'Експеримент' },
     { id: 'sort', label: 'Один запуск' },
-    { id: 'transport', label: 'JSON проти бінарного' },
   ];
   const ELEMS: ElemType[] = ['u32', 'pair', 'record128'];
   const PATTERNS = Object.keys(PATTERN_LABEL) as (keyof typeof PATTERN_LABEL)[];
@@ -79,22 +76,6 @@
   let fPattern = $state('all');
   let fN = $state('all');
   let fCard = $state('all');
-  let server = $state<{ ok: boolean; version?: string }>({ ok: false });
-
-  onMount(() => {
-    const check = async () => {
-      try {
-        const h = await api.health();
-        server = { ok: true, version: h.version };
-      } catch {
-        server = { ok: false };
-      }
-    };
-    void check();
-    const timer = setInterval(check, 10_000);
-    return () => clearInterval(timer);
-  });
-
   // ═════════════════════════════ форма специфікації ═════════════════════════════
 
   interface FeatState {
@@ -553,7 +534,7 @@
     const g = activeHeat;
     if (!g) return null;
     const card = (c: CellResult) => c.spec.cardinality ?? Infinity;
-    const xs = [...new Set(g.cells.map(card))].sort((a, b) => b - a);
+    const xs = [...new Set(g.cells.map(card))].sort((a, b) => a - b);
     const ys = [...new Set(g.cells.map(sortedPct))].sort((a, b) => a - b);
     const data: { value: number[]; text: string }[] = [];
     for (const c of g.cells) {
@@ -583,7 +564,7 @@
         name: 'кардинальність',
         nameLocation: 'middle',
         nameGap: 30,
-        data: xs.map((k) => (k === Infinity ? 'унікальні' : `k=${fmtInt(k)}`)),
+        data: xs.map((k) => (k === Infinity ? 'унікальні' : `k=${k}`)),
         splitArea: { show: true },
       },
       yAxis: {
@@ -692,72 +673,6 @@
     }
   }
 
-  // ═════════════════════════════ вкладка «JSON проти бінарного» ═════════════════════════════
-
-  let trDraft = $state<SpecDraft>({ ...defaultDraft(), elem: 'record128', n: 100_000 });
-  let trFeat = $state<FeatState>(newFeat());
-  watchDraft(trDraft, trFeat);
-  let trRepeats = $state(10);
-  let trAlgo = $state<Algo>('std_unstable');
-  let trBusy = $state(false);
-  let trError = $state<string | null>(null);
-  let trResult = $state<TransportResponse | null>(null);
-
-  async function runTransport() {
-    trBusy = true;
-    trError = null;
-    try {
-      trResult = await api.transport({
-        spec: draftToSpec(trDraft),
-        repeats: Number(trRepeats),
-        algorithm: trAlgo,
-      });
-    } catch (e) {
-      trResult = null;
-      trError = errorMessage(e);
-    } finally {
-      trBusy = false;
-    }
-  }
-
-  const trOption = $derived.by((): ChartOption | null => {
-    const t = trResult;
-    if (!t) return null;
-    const ms = (ns: number | null | undefined) => (ns == null ? null : ns / 1e6);
-    return {
-      legend: { top: 0 },
-      grid: { left: 70, right: 24, top: 44, bottom: 40 },
-      tooltip: { trigger: 'axis', valueFormatter: (v: number) => (v == null ? '—' : `${v.toFixed(3)} мс`) },
-      xAxis: {
-        type: 'category',
-        data: ['JSON', 'Бінарний', `Сортування (${ALGO_LABEL[t.sort_algorithm]})`],
-      },
-      yAxis: { type: 'value', name: 'мс' },
-      series: [
-        {
-          name: 'Кодування',
-          type: 'bar',
-          stack: 'total',
-          itemStyle: { color: '#3b82f6' },
-          data: [ms(t.json.encode_ns_median), ms(t.binary.encode_ns_median), null],
-        },
-        {
-          name: 'Декодування',
-          type: 'bar',
-          stack: 'total',
-          itemStyle: { color: '#10b981' },
-          data: [ms(t.json.decode_ns_median), ms(t.binary.decode_ns_median), null],
-        },
-        {
-          name: 'Сортування',
-          type: 'bar',
-          stack: 'total',
-          itemStyle: { color: '#f59e0b' },
-          data: [null, null, ms(t.sort_median_ns)],
-        },
-      ],
-    };
-  });
 </script>
 
 <!-- ═════════════════════════════ повторювана форма специфікації ═════════════════════════════ -->
@@ -882,9 +797,6 @@
     <div>
       <h1 class="text-xl font-semibold">sortlab</h1>
     </div>
-    <span class="chip {server.ok ? '!bg-emerald-100 !text-emerald-800 dark:!bg-emerald-900/40 dark:!text-emerald-300' : '!bg-rose-100 !text-rose-800 dark:!bg-rose-900/40 dark:!text-rose-300'}">
-      {server.ok ? `сервер v${server.version}` : 'сервер недоступний'}
-    </span>
   </header>
 
   <nav class="flex flex-wrap gap-2">
@@ -1299,57 +1211,4 @@
     </div>
   </section>
 
-  <!-- ───────────── Транспорт ───────────── -->
-  <section class="space-y-4" class:hidden={tab !== 'transport'}>
-    <div class="card">
-      <h2 class="h2">Дані</h2>
-      <p class="mb-3 text-sm text-zinc-500">Мережевий час не міряється. Ліміт: 32 МіБ.</p>
-      {@render specForm(trDraft, trFeat)}
-    </div>
-    <div class="card">
-      <h2 class="h2">Запуск</h2>
-      <div class="grid gap-3 sm:grid-cols-4">
-        <div>
-          <label class="label" for="talgo">Алгоритм</label>
-          <select id="talgo" class="input" bind:value={trAlgo}>
-            {#each ALL_ALGOS as a (a)}<option value={a}>{ALGO_LABEL[a]}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="trep">Повторів</label>
-          <input id="trep" class="input" type="number" min="1" max="50" bind:value={trRepeats} />
-        </div>
-        <div class="flex items-end">
-          <button class="btn btn-primary" disabled={trBusy || draftIssues(trDraft).length > 0} onclick={runTransport}>
-            {trBusy ? 'Вимірюю…' : 'Виміряти'}
-          </button>
-        </div>
-      </div>
-      {#if trError}<p class="mt-3 text-sm text-rose-500">{trError}</p>{/if}
-
-      {#if trResult}
-        <div class="mt-4 grid gap-4 lg:grid-cols-2">
-          {#if trOption}<div class="h-[340px] w-full" use:chart={trOption}></div>{/if}
-          <div class="overflow-auto">
-            <table class="w-full">
-              <thead class="bg-zinc-50 dark:bg-zinc-800/50">
-                <tr><th class="th"></th><th class="th">JSON</th><th class="th">Бінарний</th></tr>
-              </thead>
-              <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
-                <tr><td class="td">Розмір</td><td class="td">{fmtBytes(trResult.json.bytes)}</td><td class="td">{fmtBytes(trResult.binary.bytes)}</td></tr>
-                <tr><td class="td">Байтів на елемент</td><td class="td">{fmtNum(trResult.json.bytes_per_elem, 1)}</td><td class="td">{fmtNum(trResult.binary.bytes_per_elem, 1)}</td></tr>
-                <tr><td class="td">Кодування</td><td class="td">{fmtNs(trResult.json.encode_ns_median)}</td><td class="td">{fmtNs(trResult.binary.encode_ns_median)}</td></tr>
-                <tr><td class="td">Декодування</td><td class="td">{fmtNs(trResult.json.decode_ns_median)}</td><td class="td">{fmtNs(trResult.binary.decode_ns_median)}</td></tr>
-                <tr><td class="td">Сортування ({ALGO_LABEL[trResult.sort_algorithm]})</td><td class="td" colspan="2">{fmtNs(trResult.sort_median_ns)}</td></tr>
-              </tbody>
-            </table>
-            <p class="mt-2 text-sm">
-              JSON більший за бінарний формат у <b>{fmtNum(trResult.size_ratio_json_over_binary, 2)}</b> раза
-.
-            </p>
-          </div>
-        </div>
-      {/if}
-    </div>
-  </section>
 </div>
