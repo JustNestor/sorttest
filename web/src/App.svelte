@@ -6,6 +6,7 @@
     ALGO_SHORT,
     ALL_ALGOS,
     ELEM_LABEL,
+    JOB_STATE_LABEL,
     MAX_PROFILES,
     PATTERN_LABEL,
     PATTERN_PRESETS,
@@ -432,20 +433,6 @@
     });
   });
 
-  const wins = $derived.by(() => {
-    const count = new Map<Algo, number>();
-    let ties = 0;
-    let none = 0;
-    for (const c of cells) {
-      if (!c.verdict) none++;
-      else if (c.verdict.outcome === 'tie') ties++;
-      else {
-        const a = c.verdict.algorithms[0];
-        count.set(a, (count.get(a) ?? 0) + 1);
-      }
-    }
-    return { count: [...count.entries()].sort((a, b) => b[1] - a[1]), ties, none };
-  });
 
   // ── зріз результатів (структурні фільтри) ──
   const patternCat = (c: CellResult) =>
@@ -803,14 +790,14 @@
     <div class="flex flex-wrap items-end gap-3">
       <label class="flex items-center gap-2 text-sm">
         <input type="checkbox" bind:checked={d.useCardinality} />
-        Обмежити кількість різних значень (кардинальність k)
+        Кардинальність k
       </label>
       {#if d.useCardinality}
         <div class="w-40">
           <input class="input" type="number" min="1" step="1" bind:value={d.cardinality} aria-label="k" />
         </div>
       {:else}
-        <span class="text-xs text-zinc-500">без дублікатів: ключі — перестановка 0..n</span>
+        <span class="text-xs text-zinc-500">без дублікатів (перестановка 0..n)</span>
       {/if}
     </div>
 
@@ -879,7 +866,7 @@
         {@const x = f.features}
         <dl class="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-5 dark:bg-zinc-800/50">
           <div><dt class="label !mb-0">унікальних</dt><dd>{fmtInt(x.distinct)} ({fmtPct(x.distinct_ratio)})</dd></div>
-          <div><dt class="label !mb-0">серій (runs)</dt><dd>{fmtInt(x.runs)}</dd></div>
+          <div><dt class="label !mb-0">серій</dt><dd>{fmtInt(x.runs)}</dd></div>
           <div><dt class="label !mb-0">впорядкованих пар</dt><dd>{fmtPct(x.sorted_pair_ratio)}</dd></div>
           <div><dt class="label !mb-0">інверсій</dt><dd>{fmtInt(x.inversions)}</dd></div>
           <div><dt class="label !mb-0">частка інверсій</dt><dd>{fmtPct(x.inversion_ratio, 2)}</dd></div>
@@ -894,7 +881,6 @@
   <header class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 class="text-xl font-semibold">sortlab</h1>
-      <p class="text-sm text-zinc-500">Дослідження алгоритмів сортування для різних типів даних</p>
     </div>
     <span class="chip {server.ok ? '!bg-emerald-100 !text-emerald-800 dark:!bg-emerald-900/40 dark:!text-emerald-300' : '!bg-rose-100 !text-rose-800 dark:!bg-rose-900/40 dark:!text-rose-300'}">
       {server.ok ? `сервер v${server.version}` : 'сервер недоступний'}
@@ -910,7 +896,7 @@
   <!-- ───────────── Експеримент ───────────── -->
   <section class="space-y-4" class:hidden={tab !== 'experiment'}>
     <div class="card" class:hidden={!!results && !running && !settingsOpen}>
-      <h2 class="h2">1. Профілі даних</h2>
+      <h2 class="h2">Профілі даних</h2>
       <div class="mb-4 flex flex-wrap items-end gap-2">
         <div class="min-w-64">
           <label class="label" for="scenario">Сценарій дослідження</label>
@@ -918,7 +904,7 @@
             {#each SCENARIOS as sc (sc.id)}<option value={sc.id}>{sc.label}</option>{/each}
           </select>
         </div>
-        <button class="btn" onclick={applyScenario}>Застосувати сценарій</button>
+        <button class="btn" onclick={applyScenario}>Застосувати</button>
         <p class="w-full text-xs text-zinc-500">{SCENARIOS.find((x) => x.id === scenarioId)?.question}</p>
       </div>
       <div class="mb-4 flex flex-wrap gap-2">
@@ -941,7 +927,7 @@
               </div>
             </div>
             <div>
-              <label class="label" for="sizes">Розміри n (через кому)</label>
+              <label class="label" for="sizes">Розміри n</label>
               <input id="sizes" class="input" bind:value={sizesText} />
             </div>
             <div>
@@ -965,13 +951,10 @@
           </div>
         </div>
         <div class="mt-4 flex gap-2">
-          <button class="btn btn-primary" onclick={() => generateSweep(false)}>Згенерувати (замінити список)</button>
+          <button class="btn btn-primary" onclick={() => generateSweep(false)}>Згенерувати</button>
           <button class="btn" onclick={() => generateSweep(true)}>Додати до списку</button>
         </div>
       {:else if mode === 'grid'}
-        <p class="mb-3 text-sm text-zinc-500">
-          Сітка «кардинальність × частка відсортованого» на одному n: основа для теплової карти переможців.
-        </p>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <label class="label" for="gelem">Тип</label>
@@ -997,7 +980,7 @@
           </div>
         </div>
         <div class="mt-4 flex gap-2">
-          <button class="btn btn-primary" onclick={() => generateGrid(false)}>Згенерувати (замінити список)</button>
+          <button class="btn btn-primary" onclick={() => generateGrid(false)}>Згенерувати</button>
           <button class="btn" onclick={() => generateGrid(true)}>Додати до списку</button>
         </div>
       {:else}
@@ -1041,7 +1024,7 @@
     </div>
 
     <div class="card" class:hidden={!!results && !running && !settingsOpen}>
-      <h2 class="h2">2. Алгоритми й параметри вимірювання</h2>
+      <h2 class="h2">Вимірювання</h2>
       <div class="flex flex-wrap gap-x-5 gap-y-2">
         {#each ALL_ALGOS as a (a)}
           <label class="flex items-center gap-1.5 text-sm">
@@ -1052,7 +1035,7 @@
         {/each}
       </div>
       <p class="mt-1 text-xs text-zinc-500">
-        insertion квадратичний: сервер пропускає його при n &gt; 50 000 (у результатах буде позначка «пропущено»).
+        insertion: пропуск при n &gt; 50 000.
       </p>
       <div class="mt-4 grid gap-3 sm:grid-cols-4">
         <div>
@@ -1060,11 +1043,11 @@
           <input id="rep" class="input" type="number" min="1" max="200" bind:value={repeats} />
         </div>
         <div>
-          <label class="label" for="warm">Прогрівних запусків</label>
+          <label class="label" for="warm">Прогрів</label>
           <input id="warm" class="input" type="number" min="0" max="20" bind:value={warmup} />
         </div>
         <div>
-          <label class="label" for="base">База для прискорення</label>
+          <label class="label" for="base">База</label>
           <select id="base" class="input" bind:value={baseline}>
             {#each ALL_ALGOS as a (a)}<option value={a}>{ALGO_LABEL[a]}</option>{/each}
           </select>
@@ -1081,14 +1064,13 @@
         </div>
       </div>
       <p class="mt-2 text-xs text-zinc-500">
-        Приблизно {fmtInt(estimate.sorts)} сортувань; найбільший n у списку: {fmtInt(estimate.maxN)}.
-        Сервер виконує одну задачу за раз, тому нічого іншого на ньому в цей час не запускайте.
+        Приблизно {fmtInt(estimate.sorts)} сортувань; найбільший n: {fmtInt(estimate.maxN)}.
       </p>
 
       {#if status}
         <div class="mt-4">
           <div class="mb-1 flex justify-between text-xs text-zinc-500">
-            <span>Задача {status.id}: {status.state}</span>
+            <span>Задача {status.id}: {JOB_STATE_LABEL[status.state]}</span>
             <span>{status.done} / {status.total}</span>
           </div>
           <div class="h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
@@ -1104,7 +1086,7 @@
 
 {#if results && !running && !settingsOpen}
       <div class="card flex flex-wrap items-center justify-between gap-2">
-        <p class="text-sm"><span class="font-medium">Налаштування згорнуто:</span> {profileSummary(results.plan.profiles.map((x) => x.spec))}; повторів {results.plan.opts.repeats}, прогрів {results.plan.opts.warmup}, база {ALGO_LABEL[results.plan.opts.baseline]}.</p>
+        <p class="text-sm">{profileSummary(results.plan.profiles.map((x) => x.spec))}; повторів {results.plan.opts.repeats}, прогрів {results.plan.opts.warmup}, база {ALGO_LABEL[results.plan.opts.baseline]}</p>
         <button class="btn" onclick={() => (settingsOpen = true)}>Змінити налаштування</button>
       </div>
     {/if}
@@ -1112,7 +1094,7 @@
     {#if results}
       <div class="card space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="h2 !mb-0">3. Результати ({results.state})</h2>
+          <h2 class="h2 !mb-0">Результати ({JOB_STATE_LABEL[results.state]})</h2>
           <div class="flex gap-2">
             <button class="btn" onclick={downloadMd}>MD-зведення</button>
             <a class="btn" href={csvUrl(results.id)} download="sortlab-{results.id}.csv">CSV</a>
@@ -1126,19 +1108,11 @@
           </div>
         {/if}
         <p class="text-xs text-zinc-500">
-          {results.machine.cpu_model ?? results.machine.arch}, {results.machine.logical_cpus} лог. ядер,
-          {results.machine.os}, збірка {results.machine.build}, сервер v{results.server_version};
-          повторів {results.plan.opts.repeats}, прогрів {results.plan.opts.warmup}, база {ALGO_LABEL[results.plan.opts.baseline]}.
+          {results.machine.cpu_model ?? results.machine.arch} · {results.machine.logical_cpus} ядер ·
+          збірка {results.machine.build} · повторів {results.plan.opts.repeats} ·
+          прогрів {results.plan.opts.warmup} · база {ALGO_LABEL[results.plan.opts.baseline]}
         </p>
 
-        <div class="flex flex-wrap items-center gap-2 text-sm">
-          <span class="text-zinc-500">Переможці за клітинками ({cells.length}):</span>
-          {#each wins.count as [a, k] (a)}
-            <span class="chip"><span class="mr-1.5 inline-block h-2 w-2 rounded-full" style="background:{ALGO_COLOR[a]}"></span>{ALGO_LABEL[a]}: {k}</span>
-          {/each}
-          <span class="chip">нічиїх: {wins.ties}</span>
-          {#if wins.none}<span class="chip">без вердикту: {wins.none}</span>{/if}
-        </div>
 
 <div class="flex flex-wrap items-center gap-2 text-sm">
           {#each [['summary', 'Зведення'], ['time', 'Час від n'], ['heatmap', 'Карта переможців'], ['matrix', 'Матриця'], ['cell', 'Клітинка'], ['raw', 'Сирі дані']] as [v, label] (v)}
@@ -1150,7 +1124,7 @@
           <div><span class="label">Патерн</span><select class="input !w-auto" bind:value={fPattern}><option value="all">усі</option><option value="random">випадкові</option><option value="sorted">відсортовані</option><option value="reversed">зворотні</option><option value="nearly_sorted">майже відсортовані</option><option value="mixed">змішані (сітка)</option></select></div>
           <div><span class="label">n</span><select class="input !w-auto" bind:value={fN}><option value="all">усі</option>{#each sliceNs as n (n)}<option value={String(n)}>{fmtInt(n)}</option>{/each}</select></div>
           <div><span class="label">Кардинальність</span><select class="input !w-auto" bind:value={fCard}><option value="all">усі</option>{#each sliceCards as k (k)}<option value={k}>{k === 'distinct' ? 'distinct' : 'k=' + k}</option>{/each}</select></div>
-          <span class="text-xs text-zinc-500">у зрізі клітинок: {sliceCells.length} з {cells.length} (графіки «час» і «карта» мають власні вибірники груп)</span>
+          <span class="text-xs text-zinc-500">{sliceCells.length} з {cells.length} клітинок</span>
         </div>
 
         {#if resultView === 'summary'}
@@ -1200,7 +1174,6 @@
               <select class="input !w-auto" value={activeHeat?.key} onchange={(e) => (heatSel = e.currentTarget.value)}>
                 {#each heatGroups as g (g.key)}<option value={g.key}>{g.label}</option>{/each}
               </select>
-              <span class="text-xs text-zinc-500">підпис: переможець і прискорення відносно бази; ≈ означає нічию</span>
             </div>
             <div class="h-[380px] w-full" data-chart="heatmap" use:chart={heatOption}></div>
             <button class="btn mt-1" onclick={() => downloadChartPng('heatmap', 'sortlab-heatmap.png')}>PNG графіка</button>
@@ -1250,7 +1223,7 @@
                     <td class="td max-w-72 truncate" title={row.cell.label}>{row.cell.label}</td>
                     <td class="td">{fmtInt(row.cell.spec.n)}</td>
                     <td class="td">
-                      <span class="mr-1.5 inline-block h-2 w-2 rounded-full" style="background:{ALGO_COLOR[row.r.algorithm]}"></span>{ALGO_LABEL[row.r.algorithm]}
+                      {ALGO_LABEL[row.r.algorithm]}
                     </td>
                     {#if row.r.skipped}
                       <td class="td text-zinc-500" colspan="6" title={row.r.skipped}>пропущено: {row.r.skipped}</td>
@@ -1315,20 +1288,12 @@
         {@const r = sortResult.result}
         <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
           <div><dt class="label !mb-0">Медіана</dt><dd class="text-lg font-semibold">{fmtNs(r.time_ns?.median)}</dd></div>
-          <div><dt class="label !mb-0">95% CI</dt><dd>{r.time_ns ? `${fmtNs(r.time_ns.ci_low)} – ${fmtNs(r.time_ns.ci_high)}` : '—'}</dd></div>
+          <div><dt class="label !mb-0">95% CI медіани</dt><dd>{r.time_ns ? `${fmtNs(r.time_ns.ci_low)} – ${fmtNs(r.time_ns.ci_high)}` : '—'}</dd></div>
           <div><dt class="label !mb-0">IQR</dt><dd>{fmtNs(r.time_ns?.iqr)}</dd></div>
           <div><dt class="label !mb-0">нс на елемент</dt><dd>{fmtNum(r.ns_per_elem, 1)}</dd></div>
           <div><dt class="label !mb-0">Порівнянь</dt><dd>{fmtInt(r.comparisons)}</dd></div>
           <div><dt class="label !mb-0">cmp / (n·log₂n)</dt><dd>{fmtNum(r.comparisons_norm, 3)}</dd></div>
           <div><dt class="label !mb-0">Переміщень</dt><dd>{r.moves != null ? fmtInt(r.moves) : 'не рахуються'}</dd></div>
-          <div><dt class="label !mb-0">Заміри, нс</dt><dd class="truncate" title={r.samples_ns.join(', ')}>{r.samples_ns.map((x) => fmtNum(x, 0)).join(' · ')}</dd></div>
-        </dl>
-        <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-5 dark:bg-zinc-800/50">
-          <div><dt class="label !mb-0">унікальних</dt><dd>{fmtInt(sortResult.features.distinct)} ({fmtPct(sortResult.features.distinct_ratio)})</dd></div>
-          <div><dt class="label !mb-0">серій</dt><dd>{fmtInt(sortResult.features.runs)}</dd></div>
-          <div><dt class="label !mb-0">впорядкованих пар</dt><dd>{fmtPct(sortResult.features.sorted_pair_ratio)}</dd></div>
-          <div><dt class="label !mb-0">інверсій</dt><dd>{fmtInt(sortResult.features.inversions)}</dd></div>
-          <div><dt class="label !mb-0">частка інверсій</dt><dd>{fmtPct(sortResult.features.inversion_ratio, 2)}</dd></div>
         </dl>
       {/if}
     </div>
@@ -1338,17 +1303,14 @@
   <section class="space-y-4" class:hidden={tab !== 'transport'}>
     <div class="card">
       <h2 class="h2">Дані</h2>
-      <p class="mb-3 text-sm text-zinc-500">
-        Сервер генерує набір і вимірює кодування та декодування в JSON і в бінарному форматі,
-        а також час сортування для порівняння. Мережевий час сервер не міряє. Обмеження: набір до 32 МіБ у пам’яті.
-      </p>
+      <p class="mb-3 text-sm text-zinc-500">Мережевий час не міряється. Ліміт: 32 МіБ.</p>
       {@render specForm(trDraft, trFeat)}
     </div>
     <div class="card">
       <h2 class="h2">Запуск</h2>
       <div class="grid gap-3 sm:grid-cols-4">
         <div>
-          <label class="label" for="talgo">Алгоритм для порівняння</label>
+          <label class="label" for="talgo">Алгоритм</label>
           <select id="talgo" class="input" bind:value={trAlgo}>
             {#each ALL_ALGOS as a (a)}<option value={a}>{ALGO_LABEL[a]}</option>{/each}
           </select>
@@ -1376,14 +1338,14 @@
               <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
                 <tr><td class="td">Розмір</td><td class="td">{fmtBytes(trResult.json.bytes)}</td><td class="td">{fmtBytes(trResult.binary.bytes)}</td></tr>
                 <tr><td class="td">Байтів на елемент</td><td class="td">{fmtNum(trResult.json.bytes_per_elem, 1)}</td><td class="td">{fmtNum(trResult.binary.bytes_per_elem, 1)}</td></tr>
-                <tr><td class="td">Кодування (медіана)</td><td class="td">{fmtNs(trResult.json.encode_ns_median)}</td><td class="td">{fmtNs(trResult.binary.encode_ns_median)}</td></tr>
-                <tr><td class="td">Декодування (медіана)</td><td class="td">{fmtNs(trResult.json.decode_ns_median)}</td><td class="td">{fmtNs(trResult.binary.decode_ns_median)}</td></tr>
+                <tr><td class="td">Кодування</td><td class="td">{fmtNs(trResult.json.encode_ns_median)}</td><td class="td">{fmtNs(trResult.binary.encode_ns_median)}</td></tr>
+                <tr><td class="td">Декодування</td><td class="td">{fmtNs(trResult.json.decode_ns_median)}</td><td class="td">{fmtNs(trResult.binary.decode_ns_median)}</td></tr>
                 <tr><td class="td">Сортування ({ALGO_LABEL[trResult.sort_algorithm]})</td><td class="td" colspan="2">{fmtNs(trResult.sort_median_ns)}</td></tr>
               </tbody>
             </table>
             <p class="mt-2 text-sm">
               JSON більший за бінарний формат у <b>{fmtNum(trResult.size_ratio_json_over_binary, 2)}</b> раза
-              (n = {fmtInt(trResult.n)}, {ELEM_LABEL[trResult.elem]}).
+.
             </p>
           </div>
         </div>

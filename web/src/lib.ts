@@ -36,6 +36,14 @@ export type ElemType = 'u32' | 'pair' | 'record128';
 export type Pattern = 'random' | 'sorted' | 'reversed' | 'nearly_sorted';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
+export const JOB_STATE_LABEL: Record<JobState, string> = {
+  queued: 'у черзі',
+  running: 'виконується',
+  done: 'готово',
+  failed: 'помилка',
+  cancelled: 'скасовано',
+};
+
 export const ALL_ALGOS: Algo[] = ['insertion', 'merge', 'quick', 'heap', 'std_unstable', 'std_stable'];
 
 export const ALGO_LABEL: Record<Algo, string> = {
