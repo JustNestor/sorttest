@@ -712,7 +712,7 @@
           <input class="input" type="number" min="1" step="1" bind:value={d.cardinality} aria-label="k" />
         </div>
       {:else}
-        <span class="text-xs text-zinc-500">без дублікатів (перестановка 0..n)</span>
+        <span class="text-xs text-zinc-500">без дублікатів</span>
       {/if}
     </div>
 
@@ -771,7 +771,7 @@
       </ul>
     {/if}
 
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
         <button class="btn" disabled={f.loading || issues.length > 0} onclick={() => loadFeatures(d, f)}>
           {f.loading ? 'Рахую…' : 'Показати ознаки даних'}
         </button>
@@ -817,7 +817,6 @@
           </select>
         </div>
         <button class="btn" onclick={applyScenario}>Застосувати</button>
-        <p class="w-full text-xs text-zinc-500">{SCENARIOS.find((x) => x.id === scenarioId)?.question}</p>
       </div>
       <div class="mb-4 flex flex-wrap gap-2">
         <button class="btn" class:btn-primary={mode === 'sweep'} onclick={() => (mode = 'sweep')}>Добуток параметрів</button>
@@ -843,7 +842,7 @@
               <input id="sizes" class="input" bind:value={sizesText} />
             </div>
             <div>
-              <label class="label" for="cards">Кардинальність: distinct (унікальні ключі) або k</label>
+              <label class="label" for="cards">Кардинальність</label>
               <input id="cards" class="input" bind:value={cardText} />
             </div>
             <div class="w-40">

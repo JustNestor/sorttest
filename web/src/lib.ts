@@ -672,7 +672,6 @@ export function sortedPct(c: CellResult): number {
 export interface Scenario {
   id: string;
   label: string;
-  question: string;
   mode: 'sweep' | 'grid';
   sweep?: { elems: ElemType[]; sizesText: string; patternIds: string[]; cardText: string };
   grid?: { elem: ElemType; n: number; cardText: string; sortedText: string };
@@ -681,25 +680,21 @@ export interface Scenario {
 export const SCENARIOS: Scenario[] = [
   {
     id: 'q1', label: 'Q1 · Кардинальність × відсортованість',
-    question: 'Як дублікати (k) і частка відсортованого змінюють переможця на одному n?',
     mode: 'grid',
     grid: { elem: 'u32', n: 100_000, cardText: 'distinct, 1000, 10', sortedText: '0, 25, 50, 75, 100' },
   },
   {
     id: 'q2', label: 'Q2 · Масштаб n і патерни',
-    question: 'Як переможець і ns/елем залежать від n для випадкових, відсортованих, зворотних і майже відсортованих даних?',
     mode: 'sweep',
     sweep: { elems: ['u32'], sizesText: '1000, 10000, 100000, 1000000', patternIds: ['random', 'sorted', 'reversed', 'nearly1', 'nearly5'], cardText: 'distinct' },
   },
   {
     id: 'q3', label: 'Q3 · Тип елемента',
-    question: 'Як розмір елемента (u32 / pair / record128) змінює порядок алгоритмів?',
     mode: 'sweep',
     sweep: { elems: ['u32', 'pair', 'record128'], sizesText: '100000', patternIds: ['random', 'nearly1'], cardText: 'distinct, 10' },
   },
   {
     id: 'q4', label: 'Q4 · Майже відсортовані та серії',
-    question: 'Чи виграють адаптивні алгоритми на майже відсортованих даних і серіях?',
     mode: 'sweep',
     sweep: { elems: ['u32'], sizesText: '100000', patternIds: ['nearly1', 'nearly5', 'runs16', 'runs256'], cardText: 'distinct' },
   },
