@@ -53,7 +53,6 @@
                   <span class="text-zinc-400" title={r?.skipped}>пропущено</span>
                 {:else}
                   ×{r.speedup != null ? r.speedup.toFixed(2) : '—'}
-                  {#if m === 'winner'}<span class="ml-1" title="переможець">🏆</span>{/if}
                   {#if m === 'tie'}<span class="ml-1 text-zinc-500" title="нічия">≈</span>{/if}
                   <span class="block text-xs font-normal text-zinc-500">{fmtNs(r.time_ns?.median)}</span>
                 {/if}
@@ -65,6 +64,6 @@
     </table>
   </div>
   <p class="mt-2 text-xs text-zinc-500">
-    Клітинка: прискорення відносно бази (×) і медіана; 🏆 — переможець, ≈ — нічия. Клік відкриває діагностику клітинки.
+    Клітинка: прискорення відносно бази (×) і медіана. Виділена клітинка — переможець, ≈ — нічия. Клік відкриває діагностику клітинки.
   </p>
 {/if}
