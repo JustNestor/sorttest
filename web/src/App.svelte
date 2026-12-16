@@ -32,10 +32,16 @@
     parseCardinalities,
     parseNumberList,
     parsePercentList,
+    SCENARIOS,
+    profileSummary,
+    markdownSummary,
+    downloadChartPng,
     sleep,
     sortedPct,
     usesRuns,
   } from './lib';
+  import WinnerMatrix from './components/WinnerMatrix.svelte';
+  import CellDiagnostics from './components/CellDiagnostics.svelte';
   import type {
     Algo,
     AlgoResult,
@@ -64,6 +70,14 @@
   const PATTERNS = Object.keys(PATTERN_LABEL) as (keyof typeof PATTERN_LABEL)[];
 
   let tab = $state<Tab>('experiment');
+  let scenarioId = $state('q2');
+  let settingsOpen = $state(true);
+  type ResultView = 'summary' | 'time' | 'heatmap' | 'matrix' | 'cell' | 'raw';
+  let resultView = $state<ResultView>('summary');
+  let fElem = $state<'all' | ElemType>('all');
+  let fPattern = $state('all');
+  let fN = $state('all');
+  let fCard = $state('all');
   let server = $state<{ ok: boolean; version?: string }>({ ok: false });
 
   onMount(() => {
@@ -197,6 +211,29 @@
     );
   }
 
+  function applyScenario() {
+    const sc = SCENARIOS.find((x) => x.id === scenarioId);
+    if (!sc) return;
+    mode = sc.mode;
+    if (sc.mode === 'grid' && sc.grid) {
+      gridElem = sc.grid.elem; gridN = sc.grid.n;
+      gridCardText = sc.grid.cardText; gridSortedText = sc.grid.sortedText;
+      generateGrid(false);
+    } else if (sc.sweep) {
+      sweepElems = [...sc.sweep.elems]; sizesText = sc.sweep.sizesText;
+      patternIds = [...sc.sweep.patternIds]; cardText = sc.sweep.cardText;
+      generateSweep(false);
+    }
+  }
+
+  function downloadMd() {
+    if (!results) return;
+    const blob = new Blob([markdownSummary(sliceCells)], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `sortlab-${results.id}-summary.md`; a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
   function addManual() {
     const spec = draftToSpec(expDraft);
     const label =
@@ -265,6 +302,8 @@
         status = st;
         if (!isActive(st.state)) {
           results = await api.experimentResults(id);
+          settingsOpen = false;
+          resultView = 'summary';
           if (st.state === 'failed') expError = st.error ?? 'Експеримент завершився з помилкою';
           return;
         }
@@ -311,7 +350,6 @@
     { key: 'n', label: 'n' },
     { key: 'algorithm', label: 'Алгоритм' },
     { key: 'median', label: 'Медіана' },
-    { key: 'per_elem', label: 'нс/елем' },
     { key: 'cmp_norm', label: 'cmp/(n·log₂n)' },
     { key: 'moves', label: 'Переміщення' },
     { key: 'speedup', label: 'Прискорення' },
@@ -368,7 +406,7 @@
   }
 
   const rows = $derived.by((): Row[] =>
-    cells.flatMap((cell) =>
+    sliceCells.flatMap((cell) =>
       cell.results.map((r) => ({ cell, r, mark: markOf(cell, r.algorithm) })),
     ),
   );
@@ -408,6 +446,29 @@
     }
     return { count: [...count.entries()].sort((a, b) => b[1] - a[1]), ties, none };
   });
+
+  // ── зріз результатів (структурні фільтри) ──
+  const patternCat = (c: CellResult) =>
+    c.spec.segments.length === 1 ? c.spec.segments[0].pattern : 'mixed';
+  const sliceCells = $derived.by((): CellResult[] =>
+    cells.filter((c) =>
+      (fElem === 'all' || c.spec.elem === fElem) &&
+      (fPattern === 'all' || patternCat(c) === fPattern) &&
+      (fN === 'all' || String(c.spec.n) === fN) &&
+      (fCard === 'all' || String(c.spec.cardinality ?? 'distinct') === fCard),
+    ),
+  );
+  const sliceNs = $derived([...new Set(cells.map((c) => c.spec.n))].sort((a, b) => a - b));
+  const sliceCards = $derived([...new Set(cells.map((c) => String(c.spec.cardinality ?? 'distinct')))]);
+
+  /** Переможець за кожною клітинкою зрізу: короткий підпис для виду «Зведення». */
+  const winnerText = (c: CellResult): string => {
+    const v = c.verdict;
+    if (!v) return '—';
+    if (v.outcome === 'tie') return `≈ ${v.algorithms.map((a) => ALGO_SHORT[a]).join('/')}`;
+    const r = c.results.find((x) => x.algorithm === v.algorithms[0]);
+    return `${ALGO_SHORT[v.algorithms[0]]}${r?.speedup != null ? ` ×${r.speedup.toFixed(2)}` : ''}`;
+  };
 
   // ═════════════════════════════ результати: графіки ═════════════════════════════
 
@@ -848,8 +909,18 @@
 
   <!-- ───────────── Експеримент ───────────── -->
   <section class="space-y-4" class:hidden={tab !== 'experiment'}>
-    <div class="card">
+    <div class="card" class:hidden={!!results && !running && !settingsOpen}>
       <h2 class="h2">1. Профілі даних</h2>
+      <div class="mb-4 flex flex-wrap items-end gap-2">
+        <div class="min-w-64">
+          <label class="label" for="scenario">Сценарій дослідження</label>
+          <select id="scenario" class="input" bind:value={scenarioId}>
+            {#each SCENARIOS as sc (sc.id)}<option value={sc.id}>{sc.label}</option>{/each}
+          </select>
+        </div>
+        <button class="btn" onclick={applyScenario}>Застосувати сценарій</button>
+        <p class="w-full text-xs text-zinc-500">{SCENARIOS.find((x) => x.id === scenarioId)?.question}</p>
+      </div>
       <div class="mb-4 flex flex-wrap gap-2">
         <button class="btn" class:btn-primary={mode === 'sweep'} onclick={() => (mode = 'sweep')}>Добуток параметрів</button>
         <button class="btn" class:btn-primary={mode === 'grid'} onclick={() => (mode = 'grid')}>Сітка для карти переможців</button>
@@ -969,7 +1040,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" class:hidden={!!results && !running && !settingsOpen}>
       <h2 class="h2">2. Алгоритми й параметри вимірювання</h2>
       <div class="flex flex-wrap gap-x-5 gap-y-2">
         {#each ALL_ALGOS as a (a)}
@@ -1031,11 +1102,19 @@
       {#if expError}<p class="mt-3 text-sm text-rose-500">{expError}</p>{/if}
     </div>
 
+{#if results && !running && !settingsOpen}
+      <div class="card flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm"><span class="font-medium">Налаштування згорнуто:</span> {profileSummary(results.plan.profiles.map((x) => x.spec))}; повторів {results.plan.opts.repeats}, прогрів {results.plan.opts.warmup}, база {ALGO_LABEL[results.plan.opts.baseline]}.</p>
+        <button class="btn" onclick={() => (settingsOpen = true)}>Змінити налаштування</button>
+      </div>
+    {/if}
+
     {#if results}
       <div class="card space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="h2 !mb-0">3. Результати ({results.state})</h2>
           <div class="flex gap-2">
+            <button class="btn" onclick={downloadMd}>MD-зведення</button>
             <a class="btn" href={csvUrl(results.id)} download="sortlab-{results.id}.csv">CSV</a>
             <a class="btn" href={jsonUrl(results.id)} download="sortlab-{results.id}.json">JSON</a>
           </div>
@@ -1061,7 +1140,36 @@
           {#if wins.none}<span class="chip">без вердикту: {wins.none}</span>{/if}
         </div>
 
-        <!-- час від n -->
+<div class="flex flex-wrap items-center gap-2 text-sm">
+          {#each [['summary', 'Зведення'], ['time', 'Час від n'], ['heatmap', 'Карта переможців'], ['matrix', 'Матриця'], ['cell', 'Клітинка'], ['raw', 'Сирі дані']] as [v, label] (v)}
+            <button class="btn" class:btn-primary={resultView === v} onclick={() => (resultView = v as ResultView)}>{label}</button>
+          {/each}
+        </div>
+        <div class="flex flex-wrap items-end gap-2 text-sm">
+          <div><span class="label">Тип елемента</span><select class="input !w-auto" bind:value={fElem}><option value="all">усі</option>{#each ELEMS as e (e)}<option value={e}>{ELEM_LABEL[e]}</option>{/each}</select></div>
+          <div><span class="label">Патерн</span><select class="input !w-auto" bind:value={fPattern}><option value="all">усі</option><option value="random">випадкові</option><option value="sorted">відсортовані</option><option value="reversed">зворотні</option><option value="nearly_sorted">майже відсортовані</option><option value="mixed">змішані (сітка)</option></select></div>
+          <div><span class="label">n</span><select class="input !w-auto" bind:value={fN}><option value="all">усі</option>{#each sliceNs as n (n)}<option value={String(n)}>{fmtInt(n)}</option>{/each}</select></div>
+          <div><span class="label">Кардинальність</span><select class="input !w-auto" bind:value={fCard}><option value="all">усі</option>{#each sliceCards as k (k)}<option value={k}>{k === 'distinct' ? 'distinct' : 'k=' + k}</option>{/each}</select></div>
+          <span class="text-xs text-zinc-500">у зрізі клітинок: {sliceCells.length} з {cells.length} (графіки «час» і «карта» мають власні вибірники груп)</span>
+        </div>
+
+        {#if resultView === 'summary'}
+          <div>
+            <h3 class="mb-2 text-sm font-semibold">Переможці за клітинками зрізу</h3>
+            {#if !sliceCells.length}
+              <p class="text-sm text-zinc-500">Жодної клітинки не відповідає фільтрам.</p>
+            {:else}
+              <ul class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                {#each sliceCells.slice(0, 60) as c (c.index)}
+                  <li class="truncate" title={c.label}><span class="text-zinc-500">{c.label}:</span> <span class="font-medium">{winnerText(c)}</span></li>
+                {/each}
+              </ul>
+              {#if sliceCells.length > 60}<p class="mt-1 text-xs text-zinc-500">Показано перші 60; звузь фільтри або переглянь «Сирі дані».</p>{/if}
+            {/if}
+          </div>
+        {/if}
+
+        <!-- час від n -->{#if resultView === 'time'}
         <div>
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold">Час від n</h3>
@@ -1074,14 +1182,17 @@
             </select>
           </div>
           {#if lineOption}
-            <div class="h-[380px] w-full" use:chart={lineOption}></div>
+            <div class="h-[380px] w-full" data-chart="time" use:chart={lineOption}></div>
+            <button class="btn mt-1" onclick={() => downloadChartPng('time', 'sortlab-time.png')}>PNG графіка</button>
             {#if activeLine && new Set(activeLine.cells.map((c) => c.spec.n)).size < 2}
               <p class="text-xs text-zinc-500">Для лінії потрібно щонайменше два розміри n в одному сімействі профілів.</p>
             {/if}
           {/if}
         </div>
+        {/if}
 
         <!-- карта переможців -->
+        {#if resultView === 'heatmap'}
         {#if heatOption}
           <div>
             <div class="mb-2 flex flex-wrap items-center gap-2">
@@ -1091,37 +1202,24 @@
               </select>
               <span class="text-xs text-zinc-500">підпис: переможець і прискорення відносно бази; ≈ означає нічию</span>
             </div>
-            <div class="h-[380px] w-full" use:chart={heatOption}></div>
+            <div class="h-[380px] w-full" data-chart="heatmap" use:chart={heatOption}></div>
+            <button class="btn mt-1" onclick={() => downloadChartPng('heatmap', 'sortlab-heatmap.png')}>PNG графіка</button>
           </div>
+        {:else}
+          <p class="text-sm text-zinc-500">Карта переможців доступна, лише коли профілі утворюють сітку «кардинальність × відсортованість» (див. сценарій Q1 або режим «Сітка»).</p>
+        {/if}
+        {/if}
+
+        {#if resultView === 'matrix'}
+          <WinnerMatrix cells={sliceCells} algos={planAlgos} onSelect={(i) => { cellSel = i; resultView = 'cell'; }} />
         {/if}
 
         <!-- одна клітинка: розкид і лічильники -->
-        <div>
-          <div class="mb-2 flex flex-wrap items-center gap-2">
-            <h3 class="text-sm font-semibold">Розкид замірів і лічильники для профілю</h3>
-            <select class="input !w-auto max-w-full" value={activeCell?.index} onchange={(e) => (cellSel = Number(e.currentTarget.value))}>
-              {#each cells as c (c.index)}<option value={c.index}>{c.label}</option>{/each}
-            </select>
-          </div>
-          {#if activeCell}
-            {@const sp = activeCell.spec}
-            {@const ft = activeCell.features}
-            <dl class="mb-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-4 dark:bg-zinc-800/50">
-              <div><dt class="label !mb-0">задано: ключі</dt><dd>{sp.cardinality != null ? `k = ${fmtInt(sp.cardinality)}` : 'унікальні'}</dd></div>
-              <div><dt class="label !mb-0">досягнуто: унікальних</dt><dd>{fmtInt(ft.distinct)} ({fmtPct(ft.distinct_ratio)})</dd></div>
-              <div><dt class="label !mb-0">задано: відсортовано</dt><dd>{sortedPct(activeCell)}%</dd></div>
-              <div><dt class="label !mb-0">досягнуто: впорядк. пар / серій</dt><dd>{fmtPct(ft.sorted_pair_ratio)} / {fmtInt(ft.runs)}</dd></div>
-              <div><dt class="label !mb-0">інверсій</dt><dd>{fmtInt(ft.inversions)} ({fmtPct(ft.inversion_ratio, 2)})</dd></div>
-              <div><dt class="label !mb-0">seed</dt><dd>{sp.seed}</dd></div>
-            </dl>
-          {/if}
-          <div class="grid gap-4 lg:grid-cols-2">
-            {#if boxOption}<div class="h-[320px] w-full" use:chart={boxOption}></div>{/if}
-            {#if cmpOption}<div class="h-[320px] w-full" use:chart={cmpOption}></div>{/if}
-          </div>
-        </div>
+        {#if resultView === 'cell'}
+          <CellDiagnostics cells={cells} active={activeCell} boxOption={boxOption} cmpOption={cmpOption} onSelect={(i) => (cellSel = i)} />
+        {/if}
 
-        <!-- таблиця -->
+        <!-- таблиця -->{#if resultView === 'raw'}
         <div>
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold">Таблиця ({fmtInt(view.length)} рядків)</h3>
@@ -1159,7 +1257,6 @@
                       <td class="td"></td>
                     {:else}
                       <td class="td">{fmtNs(row.r.time_ns?.median)}</td>
-                      <td class="td">{fmtNum(row.r.ns_per_elem, 1)}</td>
                       <td class="td">{fmtNum(row.r.comparisons_norm, 3)}</td>
                       <td class="td">{row.r.moves != null ? fmtInt(row.r.moves) : '—'}</td>
                       <td class="td">{row.r.speedup != null ? `×${fmtNum(row.r.speedup, 2)}` : '—'}</td>
@@ -1178,6 +1275,7 @@
             <button class="btn mt-2" onclick={() => (rowLimit += 200)}>Показати ще 200</button>
           {/if}
         </div>
+        {/if}
       </div>
     {/if}
   </section>
