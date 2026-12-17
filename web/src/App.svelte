@@ -119,7 +119,7 @@
   }
 
 
-  const EXP_KEY = 'sortlab.job';
+  const EXP_KEY = 'sorttest.job';
   type Mode = 'sweep' | 'grid' | 'manual';
 
   let mode = $state<Mode>('sweep');
@@ -210,7 +210,7 @@
     if (!results) return;
     const blob = new Blob([markdownSummary(sliceCells)], { type: 'text/markdown' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `sortlab-${results.id}-summary.md`; a.click();
+    a.href = URL.createObjectURL(blob); a.download = `sorttest-${results.id}-summary.md`; a.click();
     URL.revokeObjectURL(a.href);
   }
 
@@ -998,8 +998,8 @@
           <h2 class="h2 !mb-0">Результати ({JOB_STATE_LABEL[results.state]})</h2>
           <div class="flex gap-2">
             <button class="btn" onclick={downloadMd}>MD-зведення</button>
-            <a class="btn" href={csvUrl(results.id)} download="sortlab-{results.id}.csv">CSV</a>
-            <a class="btn" href={jsonUrl(results.id)} download="sortlab-{results.id}.json">JSON</a>
+            <a class="btn" href={csvUrl(results.id)} download="sorttest-{results.id}.csv">CSV</a>
+            <a class="btn" href={jsonUrl(results.id)} download="sorttest-{results.id}.json">JSON</a>
           </div>
         </div>
 
@@ -1058,7 +1058,7 @@
           </div>
           {#if lineOption}
             <div class="h-[380px] w-full" data-chart="time" use:chart={lineOption}></div>
-            <button class="btn mt-1" onclick={() => downloadChartPng('time', 'sortlab-time.png')}>PNG графіка</button>
+            <button class="btn mt-1" onclick={() => downloadChartPng('time', 'sorttest-time.png')}>PNG графіка</button>
             {#if activeLine && new Set(activeLine.cells.map((c) => c.spec.n)).size < 2}
               <p class="text-xs text-zinc-500">Для лінії потрібно щонайменше два розміри n в одному сімействі профілів.</p>
             {/if}
@@ -1077,7 +1077,7 @@
               </select>
             </div>
             <div class="h-[380px] w-full" data-chart="heatmap" use:chart={heatOption}></div>
-            <button class="btn mt-1" onclick={() => downloadChartPng('heatmap', 'sortlab-heatmap.png')}>PNG графіка</button>
+            <button class="btn mt-1" onclick={() => downloadChartPng('heatmap', 'sorttest-heatmap.png')}>PNG графіка</button>
           </div>
         {:else}
           <p class="text-sm text-zinc-500">Карта переможців доступна, лише коли профілі утворюють сітку «кардинальність × відсортованість» (див. сценарій Q1 або режим «Сітка»).</p>

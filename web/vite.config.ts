@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [tailwindcss(), svelte()],
     server: {
-      proxy: { '/api': env.SORTLAB_API || 'http://127.0.0.1:3000' },
+      proxy: { '/api': env.SORTTEST_API || 'http://127.0.0.1:3000' },
     },
   };
 });

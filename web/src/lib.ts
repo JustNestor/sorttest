@@ -699,7 +699,7 @@ export function profileSummary(specs: { elem: ElemType; n: number; cardinality?:
 
 
 export function markdownSummary(cells: CellResult[]): string {
-  const lines = ['# SortLab — зведення результатів', '',
+  const lines = ['# sorttest — зведення результатів', '',
     '| Профіль | n | Переможець | × відносно бази | Медіана переможця |', '|---|---|---|---|---|'];
   for (const c of cells) {
     const v = c.verdict;

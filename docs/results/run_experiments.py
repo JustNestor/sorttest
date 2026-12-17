@@ -2,7 +2,7 @@
 import json, os, time, urllib.request
 from pathlib import Path
 
-BASE = os.environ.get("SORTLAB_BASE", "http://127.0.0.1:3001")
+BASE = os.environ.get("SORTTEST_BASE", "http://127.0.0.1:3001")
 ALGOS = ["merge", "quick", "heap", "std_unstable", "std_stable"]
 OUT = Path(__file__).parent
 

@@ -5,8 +5,8 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use sortlab::api::{router, AppState, MAX_BODY};
-use sortlab::jobs::JobManager;
+use sorttest::api::{router, AppState, MAX_BODY};
+use sorttest::jobs::JobManager;
 use tower::ServiceExt;
 
 fn app() -> Router {

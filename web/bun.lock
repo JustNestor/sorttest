@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "sortlab-web",
+      "name": "sorttest-web",
       "dependencies": {
         "echarts": "^5.5.0",
       },

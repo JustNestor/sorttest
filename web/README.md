@@ -1,4 +1,4 @@
-# sortlab-web
+# sorttest-web
 
 Фронтенд до axum-сервера: Svelte 5 + TypeScript + Tailwind 4 + ECharts, пакетний менеджер bun.
 
@@ -9,7 +9,7 @@ bun run check      # svelte-check (типи)
 bun run build      # статична збірка в dist/
 ```
 
-Інша адреса сервера: `SORTLAB_API=http://host:port bun run dev`.
+Інша адреса сервера: `SORTTEST_API=http://host:port bun run dev`.
 Якщо фронтенд лежить на іншому origin, задайте `VITE_API_BASE` (сервер дозволяє CORS).
 
 ## Структура

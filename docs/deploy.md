@@ -16,9 +16,9 @@ cargo run --release
 
 | Змінна | За замовчуванням | Призначення |
 |---|---|---|
-| `SORTLAB_ADDR` | `127.0.0.1:3000` | адреса і порт |
-| `SORTLAB_RUNS_DIR` | `runs` | куди зберігати результати експериментів |
-| `RUST_LOG` | `sortlab=info,tower_http=info` | рівень логів |
+| `SORTTEST_ADDR` | `127.0.0.1:3000` | адреса і порт |
+| `SORTTEST_RUNS_DIR` | `runs` | куди зберігати результати експериментів |
+| `RUST_LOG` | `sorttest=info,tower_http=info` | рівень логів |
 
 **Офіційні заміри — лише зі збіркою `--release`.** У debug-збірці сервер попереджає про це при
 старті, а в `results.json` поле `machine.build` матиме значення `debug`.

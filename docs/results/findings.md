@@ -1,4 +1,4 @@
-# SortLab — результати сценаріїв Q1–Q3 та висновки
+# sorttest — результати сценаріїв Q1–Q3 та висновки
 
 Прогін зроблено скриптом [`run_experiments.py`](run_experiments.py) проти
 release-сервера (перевірка `machine.build == "release"` у скрипті).
