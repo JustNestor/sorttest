@@ -27,12 +27,12 @@ curl -fsSL https://bun.sh/install | bash
 cargo run --release          # http://127.0.0.1:3000
 ```
 
-Фронтенд (в окремому терміналі):
+Фронтенд (в окремому терміналі) буде запущено за адресою `http://localhost:5173` (порт 5173), а запити з префіксом `/api` проксуватимуться на бекенд `127.0.0.1:3000`:
 
 ```bash
 cd web
 bun install
-bun run dev                  # http://localhost:5173, префікс /api проксується на 127.0.0.1:3000
+bun run dev
 ```
 
 Перевірка стану бекенда: `curl http://127.0.0.1:3000/api/health`
