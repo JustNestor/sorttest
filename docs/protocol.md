@@ -10,17 +10,16 @@
 | GET | `/api/health` | Перевірка живості і версії |
 | GET | `/api/algorithms` | Алгоритми та їхні властивості |
 | POST | `/api/data/features` | Специфікація → ознаки згенерованих даних |
-| POST | `/api/sort` | Один запуск алгоритму (JSON або бінарний формат) |
+| POST | `/api/sort` | Один запуск алгоритму (JSON) |
 | POST | `/api/experiments` | План експерименту → `202 Accepted` |
 | GET | `/api/experiments/{id}` | Статус і прогрес |
 | GET | `/api/experiments/{id}/results` | Результати (JSON) |
 | GET | `/api/experiments/{id}/results.csv` | Результати (CSV) |
 | DELETE | `/api/experiments/{id}` | Скасувати активну задачу або прибрати завершену |
-| POST | `/api/transport/bench` | JSON проти бінарного формату на одному наборі |
 
 ### Ексклюзивність
 
-`/api/data/features`, `/api/sort`, `/api/transport/bench` та виконання експерименту
+`/api/data/features`, `/api/sort` та виконання експерименту
 взаємовиключні: якщо вже виконується одна з цих операцій, інші повертають `409 Conflict`.
 Це потрібно, щоб паралельні задачі не спотворювали заміри часу.
 
@@ -57,7 +56,7 @@
 
 ### POST `/api/sort`
 
-**JSON-запит** (`Content-Type: application/json`). Рівно одне з `spec` та `keys`:
+**Запит** (`Content-Type: application/json`). Рівно одне з `spec` та `keys`:
 
 ```json
 {
@@ -70,10 +69,7 @@
 `keys` — масив `u32` (набір типу `u32`). `return_keys: true` повертає відсортовані ключі
 (лише для `n <= 1 000 000`).
 
-**Бінарний запит** (`Content-Type: application/octet-stream`): тіло — кадр (див. нижче),
-параметри в query: `?algorithm=merge&repeats=5&warmup=1`.
-
-**Відповідь.** За замовчуванням JSON:
+**Відповідь.** JSON:
 
 ```json
 {
@@ -91,10 +87,6 @@
   "sorted_keys": [ "... лише при return_keys ..." ]
 }
 ```
-
-З заголовком `Accept: application/octet-stream` відповідь — кадр із відсортованими даними,
-а метрики в заголовках: `x-sortlab-algorithm`, `x-sortlab-n`, `x-sortlab-median-ns`,
-`x-sortlab-comparisons`.
 
 Час у `time_ns` — це лише сортування (без клонування масиву, серіалізації і мережі).
 
@@ -153,32 +145,6 @@ comparisons_norm, moves, speedup, speedup_ci_low, speedup_ci_high, verdict`.
   між клітинками;
 - задача завершена → `204 No Content`, запис видаляється з пам'яті (файли в `runs/` лишаються).
 
-### POST `/api/transport/bench`
-
-```json
-{ "spec": { "elem": "record128", "n": 100000, "seed": 3 }, "repeats": 10, "algorithm": "std_unstable" }
-```
-
-Відповідь: розмір і медіанний час кодування/декодування для JSON і бінарного формату, відношення
-розмірів та медіанний час сортування для порівняння. Мережевий час сервер не вимірює, його має
-міряти клієнт. Обмеження: набір не більший за 32 МіБ у пам'яті, `repeats <= 50`.
-
-## Бінарний формат
-
-Кадр = заголовок 16 байт + дані. Усі числа — little-endian.
-
-| Зміщення | Розмір | Поле |
-|---|---|---|
-| 0 | 3 | магічні байти `SLB` |
-| 3 | 1 | версія формату (`1`) |
-| 4 | 1 | код типу: `0` = u32, `1` = pair, `2` = record128 |
-| 5 | 3 | зарезервовано, нулі |
-| 8 | 8 | n (u64) |
-
-Далі рівно n елементів: `u32` — 4 байти; `pair` — `u32 key` + `u64 aux` = 12 байт;
-`record128` — `u32 key` + 124 байти payload = 128 байт. Довжина тіла має точно збігатися
-з `16 + n · розмір_елемента`.
-
 ## Помилки
 
 Тіло: `{"code": "...", "message": "...", "request_id": "req-00002a"}`. Для `500`
@@ -186,11 +152,11 @@ comparisons_norm, moves, speedup, speedup_ci_low, speedup_ci_high, verdict`.
 
 | Статус | `code` | Коли |
 |---|---|---|
-| 400 | `bad_request` | некоректний JSON чи специфікація (сума часток ≠ 1, невідомий алгоритм/тип, невідоме поле, пошкоджений кадр) |
+| 400 | `bad_request` | некоректний JSON чи специфікація (сума часток ≠ 1, невідомий алгоритм/тип, невідоме поле) |
 | 404 | `not_found` | невідомий маршрут або експеримент |
 | 409 | `conflict` | сервер зайнятий; результати активного експерименту |
 | 413 | `payload_too_large` | тіло більше за 64 МіБ |
-| 415 | `unsupported_media_type` | `Content-Type` для `/api/sort` не JSON і не octet-stream |
+| 415 | `unsupported_media_type` | `Content-Type` для `/api/sort` не JSON |
 | 422 | `unprocessable` | коректно за формою, але нереалізовно (кардинальність > n, n понад ліміт, insertion на n > 50 000) |
 | 500 | `internal` | внутрішня помилка, зокрема алгоритм повернув некоректний порядок |
 

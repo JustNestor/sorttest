@@ -57,7 +57,6 @@
     SweepResult,
   } from './lib';
 
-  // ═════════════════════════════ загальне ═════════════════════════════
 
   type Tab = 'experiment' | 'sort';
   const TABS: { id: Tab; label: string }[] = [
@@ -76,7 +75,7 @@
   let fPattern = $state('all');
   let fN = $state('all');
   let fCard = $state('all');
-  // ═════════════════════════════ форма специфікації ═════════════════════════════
+
 
   interface FeatState {
     features: DataFeatures | null;
@@ -98,7 +97,7 @@
     }
   }
 
-  /** Скидає показані ознаки, коли змінюється чернетка. */
+
   function watchDraft(d: SpecDraft, f: FeatState) {
     $effect(() => {
       JSON.stringify(d);
@@ -111,7 +110,7 @@
     d.segments.push({ pattern: 'random', percent: 0, runLength: null });
   }
 
-  /** Дописує в останній сегмент залишок до 100%. */
+
   function fillRest(d: SpecDraft) {
     const last = d.segments[d.segments.length - 1];
     if (!last) return;
@@ -119,7 +118,6 @@
     last.percent = Math.max(0, Math.round((100 - others) * 1000) / 1000);
   }
 
-  // ═════════════════════════════ вкладка «Експеримент» ═════════════════════════════
 
   const EXP_KEY = 'sortlab.job';
   type Mode = 'sweep' | 'grid' | 'manual';
@@ -307,7 +305,7 @@
   }
 
   onMount(() => {
-    // відновлення після перезавантаження сторінки
+
     const saved = localStorage.getItem(EXP_KEY);
     if (saved) {
       api
@@ -324,7 +322,6 @@
     };
   });
 
-  // ═════════════════════════════ результати: таблиця ═════════════════════════════
 
   type SortKey = 'cell' | 'n' | 'algorithm' | 'median' | 'per_elem' | 'cmp_norm' | 'moves' | 'speedup';
   const COLS: { key: SortKey; label: string }[] = [
@@ -415,7 +412,6 @@
   });
 
 
-  // ── зріз результатів (структурні фільтри) ──
   const patternCat = (c: CellResult) =>
     c.spec.segments.length === 1 ? c.spec.segments[0].pattern : 'mixed';
   const sliceCells = $derived.by((): CellResult[] =>
@@ -429,7 +425,7 @@
   const sliceNs = $derived([...new Set(cells.map((c) => c.spec.n))].sort((a, b) => a - b));
   const sliceCards = $derived([...new Set(cells.map((c) => String(c.spec.cardinality ?? 'distinct')))]);
 
-  /** Переможець за кожною клітинкою зрізу: короткий підпис для виду «Зведення». */
+
   const winnerText = (c: CellResult): string => {
     const v = c.verdict;
     if (!v) return '—';
@@ -438,9 +434,7 @@
     return `${ALGO_SHORT[v.algorithms[0]]}${r?.speedup != null ? ` ×${r.speedup.toFixed(2)}` : ''}`;
   };
 
-  // ═════════════════════════════ результати: графіки ═════════════════════════════
 
-  // 1) час від n (log–log) для вибраного «сімейства» профілів
   interface Group {
     key: string;
     label: string;
@@ -510,7 +504,7 @@
     };
   });
 
-  // 2) карта переможців: кардинальність × частка відсортованого
+
   let heatSel = $state('');
 
   const heatGroups = $derived.by((): Group[] => {
@@ -594,7 +588,7 @@
     };
   });
 
-  // 3) розкид замірів і лічильники для вибраної клітинки
+
   let cellSel = $state(0);
   const activeCell = $derived(cells.find((c) => c.index === cellSel) ?? cells[0]);
 
@@ -643,7 +637,6 @@
     };
   });
 
-  // ═════════════════════════════ вкладка «Один запуск» ═════════════════════════════
 
   let sortDraft = $state<SpecDraft>(defaultDraft());
   let sortFeat = $state<FeatState>(newFeat());
@@ -675,7 +668,6 @@
 
 </script>
 
-<!-- ═════════════════════════════ повторювана форма специфікації ═════════════════════════════ -->
 
 {#snippet specForm(d: SpecDraft, f: FeatState)}
   {@const issues = draftIssues(d)}
@@ -790,7 +782,6 @@
   </div>
 {/snippet}
 
-<!-- ═════════════════════════════ сторінка ═════════════════════════════ -->
 
 <div class="mx-auto max-w-7xl space-y-4 p-4">
   <header class="flex flex-wrap items-center justify-between gap-3">
@@ -805,7 +796,7 @@
     {/each}
   </nav>
 
-  <!-- ───────────── Експеримент ───────────── -->
+
   <section class="space-y-4" class:hidden={tab !== 'experiment'}>
     <div class="card" class:hidden={!!results && !running && !settingsOpen}>
       <h2 class="h2">Профілі даних</h2>
@@ -1053,7 +1044,7 @@
           </div>
         {/if}
 
-        <!-- час від n -->{#if resultView === 'time'}
+        {#if resultView === 'time'}
         <div>
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold">Час від n</h3>
@@ -1075,7 +1066,7 @@
         </div>
         {/if}
 
-        <!-- карта переможців -->
+
         {#if resultView === 'heatmap'}
         {#if heatOption}
           <div>
@@ -1097,12 +1088,12 @@
           <WinnerMatrix cells={sliceCells} algos={planAlgos} onSelect={(i) => { cellSel = i; resultView = 'cell'; }} />
         {/if}
 
-        <!-- одна клітинка: розкид і лічильники -->
+
         {#if resultView === 'cell'}
           <CellDiagnostics cells={cells} active={activeCell} boxOption={boxOption} cmpOption={cmpOption} onSelect={(i) => (cellSel = i)} />
         {/if}
 
-        <!-- таблиця -->{#if resultView === 'raw'}
+        {#if resultView === 'raw'}
         <div>
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold">Таблиця ({fmtInt(view.length)} рядків)</h3>
@@ -1163,7 +1154,7 @@
     {/if}
   </section>
 
-  <!-- ───────────── Один запуск ───────────── -->
+
   <section class="space-y-4" class:hidden={tab !== 'sort'}>
     <div class="card">
       <h2 class="h2">Дані</h2>

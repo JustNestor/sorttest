@@ -1,14 +1,10 @@
-# Rust
 /target
 
-# Node / Svelte (web/.gitignore дублює це локально, тут — для безпеки)
 /web/node_modules/
 /web/dist/
 
-# Результати експериментів (генеруються сервером, див. docs/protocol.md)
 /runs/*
 !/runs/.gitkeep
 
-# Прочіпше
 .DS_Store
 *.local

@@ -1,6 +1,3 @@
-//! Менеджер експериментів: одна фонова задача одночасно, прогрес, скасування,
-//! збереження результатів у `runs/{id}/`.
-
 use std::collections::HashMap;
 use std::fmt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -15,8 +12,6 @@ use crate::bench::{run_cell, CellResult, Outcome, RunOpts};
 use crate::data::DataSpec;
 use crate::sort::Algo;
 
-// ───────────────────────────── план ─────────────────────────────
-
 #[derive(Clone, Debug, Serialize)]
 pub struct Profile {
     pub label: String,
@@ -29,8 +24,6 @@ pub struct ExperimentPlan {
     pub algorithms: Vec<Algo>,
     pub opts: RunOpts,
 }
-
-// ───────────────────────────── стан ─────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,7 +55,7 @@ pub struct MachineInfo {
     pub arch: &'static str,
     pub logical_cpus: usize,
     pub cpu_model: Option<String>,
-    /// `debug` або `release`: таймінги з debug-збірки не мають сенсу.
+
     pub build: &'static str,
 }
 
@@ -132,8 +125,6 @@ struct Job {
     data: Mutex<JobData>,
 }
 
-// ───────────────────────────── помилки ─────────────────────────────
-
 #[derive(Debug)]
 pub enum JobError {
     NotFound,
@@ -159,10 +150,6 @@ pub enum DeleteOutcome {
     Removed,
 }
 
-// ───────────────────────────── менеджер ─────────────────────────────
-
-/// Гарантує, що одночасно виконується лише одна «важка» операція
-/// (експеримент або синхронний вимір), інакше заміри спотворюються.
 pub struct BusyGuard(Arc<AtomicBool>);
 
 impl Drop for BusyGuard {
@@ -196,7 +183,6 @@ fn now_ms() -> u64 {
 }
 
 impl JobManager {
-    /// `runs_dir = None` вимикає запис на диск (для тестів).
     pub fn new(runs_dir: Option<PathBuf>) -> Self {
         JobManager {
             inner: Arc::new(Inner {
@@ -231,8 +217,6 @@ impl JobManager {
             .ok_or(JobError::NotFound)
     }
 
-    /// Запускає експеримент у фоні. Повертає `(id, total)`.
-    /// Має викликатися з контексту tokio-runtime.
     pub fn start(&self, plan: ExperimentPlan) -> Result<(String, usize), JobError> {
         let guard = self.try_acquire().ok_or(JobError::Busy)?;
         let seq = self.inner.counter.fetch_add(1, Ordering::SeqCst) + 1;
@@ -288,7 +272,6 @@ impl JobManager {
         Ok(snapshot(&self.inner, &job))
     }
 
-    /// Активну задачу скасовує, завершену — видаляє з пам'яті (файли на диску лишаються).
     pub fn delete(&self, id: &str) -> Result<DeleteOutcome, JobError> {
         let job = self.get(id)?;
         let active = lock(&job.data).state.is_active();
@@ -407,8 +390,6 @@ fn persist(dir: &Path, results: &ExperimentResults) {
     }
 }
 
-// ───────────────────────────── CSV ─────────────────────────────
-
 fn csv_field(s: &str) -> String {
     if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
         format!("\"{}\"", s.replace('"', "\"\""))
@@ -426,7 +407,6 @@ distinct_ratio,runs,sorted_pair_ratio,inversion_ratio,algorithm,skipped,median_n
 ci_high_ns,iqr_ns,ns_per_elem,comparisons,comparisons_norm,moves,speedup,speedup_ci_low,\
 speedup_ci_high,verdict";
 
-/// Один рядок на пару (клітинка, алгоритм).
 pub fn to_csv(r: &ExperimentResults) -> String {
     let mut s = String::from(CSV_HEADER);
     s.push('\n');
@@ -480,8 +460,6 @@ pub fn to_csv(r: &ExperimentResults) -> String {
     s
 }
 
-// ───────────────────────────── тести ─────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,7 +499,6 @@ mod tests {
         let (id, total) = jobs.start(plan(2, 300)).unwrap();
         assert_eq!(total, 2);
 
-        // поки задача активна, нова не стартує
         if jobs.is_busy() {
             assert!(matches!(jobs.start(plan(1, 100)), Err(JobError::Busy)));
         }
@@ -542,7 +519,6 @@ mod tests {
         assert_eq!(csv.lines().count(), 1 + 2 * 2);
         assert!(csv.starts_with("cell,label,"));
 
-        // після завершення можна запускати наступну, а delete прибирає задачу
         assert!(!jobs.is_busy());
         assert_eq!(jobs.delete(&id).unwrap(), DeleteOutcome::Removed);
         assert!(matches!(jobs.status(&id), Err(JobError::NotFound)));

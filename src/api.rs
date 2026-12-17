@@ -1,14 +1,10 @@
-//! HTTP-шар: хендлери, DTO, помилки, бінарний формат.
-
 use std::fmt;
-use std::hint::black_box;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -19,30 +15,23 @@ use tower_http::trace::TraceLayer;
 
 use crate::bench::{self, AlgoResult, RunOpts};
 use crate::data::{
-    default_segments, AnyData, DataFeatures, DataSpec, ElemType, Keyed, Pattern, Record128,
-    Segment, SpecError, MAX_N,
+    default_segments, AnyData, DataFeatures, DataSpec, ElemType, Pattern, Segment, SpecError,
 };
 use crate::jobs::{
     to_csv, BusyGuard, DeleteOutcome, ExperimentPlan, JobError, JobManager, Profile,
 };
 use crate::sort::Algo;
 
-/// Максимальний розмір тіла запиту.
 pub const MAX_BODY: usize = 64 * 1024 * 1024;
-/// Максимум профілів в одному експерименті.
+
 pub const MAX_PROFILES: usize = 2000;
-/// Максимум елементів, які `/api/sort` повертає в JSON (`return_keys`).
+
 pub const MAX_RETURN_KEYS: usize = 1_000_000;
-/// Обмеження розміру набору для `/api/transport/bench` (байти в пам'яті).
-pub const TRANSPORT_MAX_BYTES: usize = 32 * 1024 * 1024;
-const TRANSPORT_MAX_REPEATS: usize = 50;
 
 #[derive(Clone)]
 pub struct AppState {
     pub jobs: JobManager,
 }
-
-// ───────────────────────────── помилки ─────────────────────────────
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -137,8 +126,6 @@ fn busy_error() -> ApiError {
     ApiError::Conflict(JobError::Busy.to_string())
 }
 
-// ───────────────────────────── DTO ─────────────────────────────
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SegmentDto {
@@ -223,13 +210,6 @@ struct SortRequestDto {
     return_keys: Option<bool>,
 }
 
-#[derive(Deserialize, Default)]
-struct SortQuery {
-    algorithm: Option<Algo>,
-    repeats: Option<usize>,
-    warmup: Option<usize>,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProfileDto {
@@ -245,14 +225,6 @@ struct PlanDto {
     repeats: Option<usize>,
     warmup: Option<usize>,
     baseline: Option<Algo>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TransportRequestDto {
-    spec: DataSpecDto,
-    repeats: Option<usize>,
-    algorithm: Option<Algo>,
 }
 
 #[derive(Serialize)]
@@ -290,28 +262,6 @@ struct CreatedResponse {
     results_url: String,
 }
 
-#[derive(Serialize)]
-struct FormatStats {
-    bytes: usize,
-    bytes_per_elem: f64,
-    encode_ns_median: f64,
-    decode_ns_median: f64,
-}
-
-#[derive(Serialize)]
-struct TransportResponse {
-    elem: ElemType,
-    n: usize,
-    repeats: usize,
-    json: FormatStats,
-    binary: FormatStats,
-    size_ratio_json_over_binary: f64,
-    sort_algorithm: Algo,
-    sort_median_ns: Option<f64>,
-}
-
-// ───────────────────────────── допоміжні ─────────────────────────────
-
 fn body_bytes(b: Result<Bytes, BytesRejection>) -> Result<Bytes, ApiError> {
     b.map_err(|e| {
         if e.into_response().status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -335,15 +285,6 @@ fn media_type(headers: &HeaderMap, name: header::HeaderName) -> String {
         .unwrap_or_default()
 }
 
-fn accepts(headers: &HeaderMap, mime: &str) -> bool {
-    headers
-        .get(header::ACCEPT)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_ascii_lowercase().contains(mime))
-        .unwrap_or(false)
-}
-
-/// Виконує важку роботу в blocking-пулі, утримуючи `BusyGuard` до кінця.
 async fn blocking<T, F>(guard: BusyGuard, f: F) -> Result<T, ApiError>
 where
     T: Send + 'static,
@@ -405,96 +346,6 @@ fn build_plan(dto: PlanDto) -> Result<ExperimentPlan, ApiError> {
     })
 }
 
-// ───────────────────────────── бінарний формат ─────────────────────────────
-//
-// Заголовок (16 байт): "SLB" | версія (1) | код типу | 3 нульові байти | n: u64 LE.
-// Далі n елементів у little-endian (u32 = 4, pair = 12, record128 = 128 байт).
-
-const FRAME_MAGIC: [u8; 3] = *b"SLB";
-const FRAME_VERSION: u8 = 1;
-const FRAME_HEADER: usize = 16;
-
-fn encode_vec<T: Keyed>(v: &[T], code: u8) -> Vec<u8> {
-    let mut out = Vec::with_capacity(FRAME_HEADER + v.len() * T::WIRE_SIZE);
-    out.extend_from_slice(&FRAME_MAGIC);
-    out.push(FRAME_VERSION);
-    out.push(code);
-    out.extend_from_slice(&[0u8; 3]);
-    out.extend_from_slice(&(v.len() as u64).to_le_bytes());
-    for x in v {
-        x.write_le(&mut out);
-    }
-    out
-}
-
-pub fn encode_frame(data: &AnyData) -> Vec<u8> {
-    match data {
-        AnyData::U32(v) => encode_vec(v, ElemType::U32.code()),
-        AnyData::Pair(v) => encode_vec(v, ElemType::Pair.code()),
-        AnyData::Record(v) => encode_vec(v, ElemType::Record128.code()),
-    }
-}
-
-fn decode_vec<T: Keyed>(payload: &[u8], n: usize) -> Vec<T> {
-    payload
-        .chunks_exact(T::WIRE_SIZE)
-        .take(n)
-        .map(T::read_le)
-        .collect()
-}
-
-pub fn decode_frame(buf: &[u8]) -> Result<AnyData, ApiError> {
-    if buf.len() < FRAME_HEADER {
-        return Err(ApiError::BadRequest(
-            "binary frame is shorter than the 16-byte header".into(),
-        ));
-    }
-    if buf[0..3] != FRAME_MAGIC {
-        return Err(ApiError::BadRequest("bad magic, expected \"SLB\"".into()));
-    }
-    if buf[3] != FRAME_VERSION {
-        return Err(ApiError::BadRequest(format!(
-            "unsupported frame version {}",
-            buf[3]
-        )));
-    }
-    let elem = ElemType::from_code(buf[4])
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown element type code {}", buf[4])))?;
-    if buf[5..8] != [0, 0, 0] {
-        return Err(ApiError::BadRequest(
-            "reserved header bytes must be 0".into(),
-        ));
-    }
-    let n = u64::from_le_bytes(buf[8..16].try_into().unwrap());
-    if n < 2 {
-        return Err(ApiError::BadRequest("n must be at least 2".into()));
-    }
-    if n > MAX_N as u64 {
-        return Err(ApiError::Unprocessable(format!(
-            "n = {n} exceeds the limit {MAX_N}"
-        )));
-    }
-    let n = n as usize;
-    let expected = n
-        .checked_mul(elem.wire_size())
-        .and_then(|x| x.checked_add(FRAME_HEADER));
-    if expected != Some(buf.len()) {
-        return Err(ApiError::BadRequest(format!(
-            "length mismatch: header announces {n} elements of {} bytes, body has {} bytes",
-            elem.wire_size(),
-            buf.len()
-        )));
-    }
-    let payload = &buf[FRAME_HEADER..];
-    Ok(match elem {
-        ElemType::U32 => AnyData::U32(decode_vec(payload, n)),
-        ElemType::Pair => AnyData::Pair(decode_vec(payload, n)),
-        ElemType::Record128 => AnyData::Record(decode_vec::<Record128>(payload, n)),
-    })
-}
-
-// ───────────────────────────── роутер ─────────────────────────────
-
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
@@ -508,7 +359,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/experiments/:id/results", get(experiment_results))
         .route("/api/experiments/:id/results.csv", get(experiment_csv))
-        .route("/api/transport/bench", post(transport_bench))
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(TraceLayer::new_for_http())
@@ -519,8 +369,6 @@ pub fn router(state: AppState) -> Router {
 async fn fallback() -> ApiError {
     ApiError::NotFound("route not found".into())
 }
-
-// ───────────────────────────── хендлери ─────────────────────────────
 
 async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
@@ -598,11 +446,9 @@ fn compute_sort(job: SortJob) -> SortOutcome {
 async fn sort(
     State(st): State<AppState>,
     headers: HeaderMap,
-    RawQuery(query): RawQuery,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let body = body_bytes(body)?;
-    let wants_binary = accepts(&headers, "application/octet-stream");
 
     let job = match media_type(&headers, header::CONTENT_TYPE).as_str() {
         "application/json" => {
@@ -631,26 +477,9 @@ async fn sort(
                 return_keys: dto.return_keys.unwrap_or(false),
             }
         }
-        "application/octet-stream" => {
-            let q: SortQuery = match query.as_deref() {
-                Some(s) if !s.is_empty() => serde_urlencoded::from_str(s)
-                    .map_err(|e| ApiError::BadRequest(format!("invalid query string: {e}")))?,
-                _ => SortQuery::default(),
-            };
-            let algo = q.algorithm.ok_or_else(|| {
-                ApiError::BadRequest("query parameter 'algorithm' is required".into())
-            })?;
-            let opts = RunOpts::new(q.repeats, q.warmup, None).map_err(ApiError::BadRequest)?;
-            SortJob {
-                algo,
-                input: InputData::Ready(decode_frame(&body)?),
-                opts,
-                return_keys: false,
-            }
-        }
         other => {
             return Err(ApiError::UnsupportedMediaType(format!(
-                "Content-Type must be application/json or application/octet-stream, got '{other}'"
+                "Content-Type must be application/json, got '{other}'"
             )))
         }
     };
@@ -682,29 +511,6 @@ async fn sort(
     let sorted = out
         .sorted
         .ok_or_else(|| ApiError::Internal("sorted output is missing".into()))?;
-
-    if wants_binary {
-        let median = out
-            .result
-            .time_ns
-            .as_ref()
-            .map(|t| t.median as u64)
-            .unwrap_or(0);
-        let mut resp = (StatusCode::OK, encode_frame(&sorted)).into_response();
-        let h = resp.headers_mut();
-        h.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/octet-stream"),
-        );
-        h.insert("x-sortlab-algorithm", HeaderValue::from_static(algo.name()));
-        h.insert("x-sortlab-n", HeaderValue::from(out.n as u64));
-        h.insert("x-sortlab-median-ns", HeaderValue::from(median));
-        h.insert(
-            "x-sortlab-comparisons",
-            HeaderValue::from(out.result.comparisons.unwrap_or(0)),
-        );
-        return Ok(resp);
-    }
 
     let sorted_keys = if return_keys {
         Some(sorted.keys())
@@ -780,116 +586,4 @@ async fn delete_experiment(
             .into_response(),
         DeleteOutcome::Removed => StatusCode::NO_CONTENT.into_response(),
     })
-}
-
-// ───────────────────────────── transport bench ─────────────────────────────
-
-fn compute_transport(
-    spec: DataSpec,
-    repeats: usize,
-    algo: Algo,
-) -> Result<TransportResponse, String> {
-    let data = AnyData::generate(&spec);
-    let elem = data.elem();
-
-    let mut json_enc = Vec::with_capacity(repeats);
-    let mut json_dec = Vec::with_capacity(repeats);
-    let mut bin_enc = Vec::with_capacity(repeats);
-    let mut bin_dec = Vec::with_capacity(repeats);
-    let mut json_bytes = 0usize;
-    let mut bin_bytes = 0usize;
-
-    // ітерація 0 — прогрів, не враховується
-    for i in 0..=repeats {
-        let t = Instant::now();
-        let j = black_box(data.to_json());
-        let e_json = t.elapsed();
-
-        let t = Instant::now();
-        let back = black_box(
-            AnyData::from_json(elem, &j).map_err(|e| format!("JSON round trip failed: {e}"))?,
-        );
-        let d_json = t.elapsed();
-        drop(back);
-
-        let t = Instant::now();
-        let b = black_box(encode_frame(&data));
-        let e_bin = t.elapsed();
-
-        let t = Instant::now();
-        let back =
-            black_box(decode_frame(&b).map_err(|e| format!("binary round trip failed: {e}"))?);
-        let d_bin = t.elapsed();
-        drop(back);
-
-        json_bytes = j.len();
-        bin_bytes = b.len();
-        if i > 0 {
-            json_enc.push(e_json.as_nanos() as f64);
-            json_dec.push(d_json.as_nanos() as f64);
-            bin_enc.push(e_bin.as_nanos() as f64);
-            bin_dec.push(d_bin.as_nanos() as f64);
-        }
-    }
-
-    let n = data.len();
-    let mut reference = data.keys();
-    reference.sort_unstable();
-    let opts = RunOpts::new(Some(repeats.max(3)), Some(1), None)?;
-    let (sort_result, _) = bench::measure_any(&data, algo, &reference, &opts);
-
-    Ok(TransportResponse {
-        elem,
-        n,
-        repeats,
-        json: FormatStats {
-            bytes: json_bytes,
-            bytes_per_elem: json_bytes as f64 / n as f64,
-            encode_ns_median: bench::median(&json_enc),
-            decode_ns_median: bench::median(&json_dec),
-        },
-        binary: FormatStats {
-            bytes: bin_bytes,
-            bytes_per_elem: bin_bytes as f64 / n as f64,
-            encode_ns_median: bench::median(&bin_enc),
-            decode_ns_median: bench::median(&bin_dec),
-        },
-        size_ratio_json_over_binary: json_bytes as f64 / bin_bytes as f64,
-        sort_algorithm: algo,
-        sort_median_ns: sort_result.time_ns.map(|t| t.median),
-    })
-}
-
-async fn transport_bench(
-    State(st): State<AppState>,
-    body: Result<Bytes, BytesRejection>,
-) -> Result<Json<TransportResponse>, ApiError> {
-    let body = body_bytes(body)?;
-    let dto: TransportRequestDto = parse_json(&body)?;
-    let spec = DataSpec::try_from(dto.spec)?;
-    let repeats = dto.repeats.unwrap_or(10);
-    if repeats == 0 || repeats > TRANSPORT_MAX_REPEATS {
-        return Err(ApiError::BadRequest(format!(
-            "repeats must be in 1..={TRANSPORT_MAX_REPEATS}"
-        )));
-    }
-    if spec.n * spec.elem.mem_size() > TRANSPORT_MAX_BYTES {
-        return Err(ApiError::Unprocessable(format!(
-            "transport bench is limited to {TRANSPORT_MAX_BYTES} bytes of data in memory"
-        )));
-    }
-    let algo = dto.algorithm.unwrap_or(Algo::StdUnstable);
-    if algo.max_n().is_some_and(|m| spec.n > m) {
-        return Err(ApiError::Unprocessable(format!(
-            "n = {} exceeds the limit for {}",
-            spec.n,
-            algo.name()
-        )));
-    }
-
-    let guard = st.jobs.try_acquire().ok_or_else(busy_error)?;
-    let out = blocking(guard, move || compute_transport(spec, repeats, algo))
-        .await?
-        .map_err(ApiError::Internal)?;
-    Ok(Json(out))
 }

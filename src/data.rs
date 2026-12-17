@@ -1,5 +1,3 @@
-//! Типи елементів, специфікація даних, генератор і ознаки даних.
-
 use std::fmt;
 use std::mem::size_of;
 
@@ -10,26 +8,17 @@ use serde::de::Error as _;
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Максимальна кількість елементів в одному наборі.
 pub const MAX_N: usize = 20_000_000;
-/// Максимальний розмір одного набору в пам'яті (байти).
+
 pub const MAX_BYTES: usize = 512 * 1024 * 1024;
 
-// ───────────────────────────── типи елементів ─────────────────────────────
-
-/// Елемент, який сортується за `u32`-ключем.
 pub trait Keyed: Copy + Send + Sync + 'static {
-    /// Розмір елемента у бінарному форматі (little-endian).
-    const WIRE_SIZE: usize;
     fn key(&self) -> u32;
-    /// Будує елемент з ключа і допоміжного числа (з нього виводиться payload).
+
     fn make(key: u32, aux: u64) -> Self;
-    fn write_le(&self, out: &mut Vec<u8>);
-    fn read_le(buf: &[u8]) -> Self;
 }
 
 impl Keyed for u32 {
-    const WIRE_SIZE: usize = 4;
     #[inline(always)]
     fn key(&self) -> u32 {
         *self
@@ -37,16 +26,9 @@ impl Keyed for u32 {
     fn make(key: u32, _aux: u64) -> Self {
         key
     }
-    fn write_le(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.to_le_bytes());
-    }
-    fn read_le(buf: &[u8]) -> Self {
-        u32::from_le_bytes(buf[0..4].try_into().unwrap())
-    }
 }
 
 impl Keyed for (u32, u64) {
-    const WIRE_SIZE: usize = 12;
     #[inline(always)]
     fn key(&self) -> u32 {
         self.0
@@ -54,19 +36,8 @@ impl Keyed for (u32, u64) {
     fn make(key: u32, aux: u64) -> Self {
         (key, aux)
     }
-    fn write_le(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.0.to_le_bytes());
-        out.extend_from_slice(&self.1.to_le_bytes());
-    }
-    fn read_le(buf: &[u8]) -> Self {
-        (
-            u32::from_le_bytes(buf[0..4].try_into().unwrap()),
-            u64::from_le_bytes(buf[4..12].try_into().unwrap()),
-        )
-    }
 }
 
-/// «Важкий» запис: ключ (4 байти) + payload (124 байти) = 128 байт.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Record128 {
@@ -75,13 +46,11 @@ pub struct Record128 {
 }
 
 impl Keyed for Record128 {
-    const WIRE_SIZE: usize = 128;
     #[inline(always)]
     fn key(&self) -> u32 {
         self.key
     }
     fn make(key: u32, aux: u64) -> Self {
-        // payload детерміновано виводиться з aux (splitmix64)
         let mut payload = [0u8; 124];
         let mut s = aux ^ 0x9E37_79B9_7F4A_7C15;
         for chunk in payload.chunks_mut(8) {
@@ -95,21 +64,8 @@ impl Keyed for Record128 {
         }
         Record128 { key, payload }
     }
-    fn write_le(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.key.to_le_bytes());
-        out.extend_from_slice(&self.payload);
-    }
-    fn read_le(buf: &[u8]) -> Self {
-        let mut payload = [0u8; 124];
-        payload.copy_from_slice(&buf[4..128]);
-        Record128 {
-            key: u32::from_le_bytes(buf[0..4].try_into().unwrap()),
-            payload,
-        }
-    }
 }
 
-// serde не вміє масиви довші за 32 елементи, тому реалізуємо вручну.
 impl Serialize for Record128 {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut st = s.serialize_struct("Record128", 2)?;
@@ -154,22 +110,7 @@ impl ElemType {
             ElemType::Record128 => "record128",
         }
     }
-    pub fn code(self) -> u8 {
-        match self {
-            ElemType::U32 => 0,
-            ElemType::Pair => 1,
-            ElemType::Record128 => 2,
-        }
-    }
-    pub fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(ElemType::U32),
-            1 => Some(ElemType::Pair),
-            2 => Some(ElemType::Record128),
-            _ => None,
-        }
-    }
-    /// Розмір елемента в пам'яті.
+
     pub fn mem_size(self) -> usize {
         match self {
             ElemType::U32 => size_of::<u32>(),
@@ -177,28 +118,17 @@ impl ElemType {
             ElemType::Record128 => size_of::<Record128>(),
         }
     }
-    /// Розмір елемента у бінарному форматі.
-    pub fn wire_size(self) -> usize {
-        match self {
-            ElemType::U32 => <u32 as Keyed>::WIRE_SIZE,
-            ElemType::Pair => <(u32, u64) as Keyed>::WIRE_SIZE,
-            ElemType::Record128 => <Record128 as Keyed>::WIRE_SIZE,
-        }
-    }
 }
-
-// ───────────────────────────── специфікація ─────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pattern {
-    /// Випадковий порядок.
     Random,
-    /// Відсортовано за зростанням (за `run_length` — окремими серіями).
+
     Sorted,
-    /// Відсортовано за спаданням (за `run_length` — окремими серіями).
+
     Reversed,
-    /// Відсортовано, потім `round(perturbation_ratio · len)` випадкових обмінів.
+
     NearlySorted,
 }
 
@@ -216,9 +146,9 @@ impl Pattern {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Segment {
     pub pattern: Pattern,
-    /// Частка масиву, яку займає сегмент, у (0, 1].
+
     pub fraction: f64,
-    /// Довжина серій для `Sorted`/`Reversed`; `None` — один відрізок на весь сегмент.
+
     pub run_length: Option<usize>,
 }
 
@@ -235,7 +165,7 @@ pub struct DataSpec {
     pub elem: ElemType,
     pub n: usize,
     pub segments: Vec<Segment>,
-    /// Розмір діапазону значень ключа `[0, k)`. `None` — ключі попарно різні (перестановка `0..n`).
+
     pub cardinality: Option<u32>,
     pub perturbation_ratio: f64,
     pub seed: u64,
@@ -243,9 +173,8 @@ pub struct DataSpec {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SpecError {
-    /// Специфікація некоректна (400).
     Invalid(String),
-    /// Коректна, але нереалізовна (422).
+
     Unrealizable(String),
 }
 
@@ -320,7 +249,6 @@ impl DataSpec {
         Ok(())
     }
 
-    /// Компактний опис сегментів, напр. `sorted:0.500:run16|random:0.500`.
     pub fn segments_label(&self) -> String {
         self.segments
             .iter()
@@ -333,10 +261,6 @@ impl DataSpec {
     }
 }
 
-// ───────────────────────────── генератор ─────────────────────────────
-
-/// Генерує ключі за специфікацією (специфікація має бути провалідована).
-/// Ключі однакові для всіх типів елементів при однаковому seed.
 pub fn generate_keys(spec: &DataSpec) -> Vec<u32> {
     let mut rng = ChaCha8Rng::seed_from_u64(spec.seed);
     let n = spec.n;
@@ -403,14 +327,12 @@ fn sort_runs(s: &mut [u32], run_length: Option<usize>, descending: bool) {
 
 pub fn generate<T: Keyed>(spec: &DataSpec) -> Vec<T> {
     let keys = generate_keys(spec);
-    // окремий потік для payload, щоб ключі не залежали від типу елемента
+
     let mut rng = ChaCha8Rng::seed_from_u64(spec.seed ^ 0xA5A5_A5A5_5A5A_5A5A);
     keys.into_iter()
         .map(|k| T::make(k, rng.gen::<u64>()))
         .collect()
 }
-
-// ───────────────────────────── набір будь-якого типу ─────────────────────────────
 
 #[derive(Clone)]
 pub enum AnyData {
@@ -459,42 +381,20 @@ impl AnyData {
     pub fn features(&self) -> DataFeatures {
         features_of_keys(&self.keys())
     }
-
-    /// Наївне JSON-подання (для порівняння з бінарним форматом).
-    pub fn to_json(&self) -> Vec<u8> {
-        match self {
-            AnyData::U32(v) => serde_json::to_vec(v),
-            AnyData::Pair(v) => serde_json::to_vec(v),
-            AnyData::Record(v) => serde_json::to_vec(v),
-        }
-        .expect("serialization of plain data cannot fail")
-    }
-
-    pub fn from_json(elem: ElemType, bytes: &[u8]) -> Result<Self, serde_json::Error> {
-        match elem {
-            ElemType::U32 => serde_json::from_slice::<Vec<u32>>(bytes).map(AnyData::U32),
-            ElemType::Pair => serde_json::from_slice::<Vec<(u32, u64)>>(bytes).map(AnyData::Pair),
-            ElemType::Record128 => {
-                serde_json::from_slice::<Vec<Record128>>(bytes).map(AnyData::Record)
-            }
-        }
-    }
 }
-
-// ───────────────────────────── ознаки даних ─────────────────────────────
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DataFeatures {
     pub n: usize,
     pub distinct: usize,
     pub distinct_ratio: f64,
-    /// Кількість максимальних неспадних серій (natural runs).
+
     pub runs: usize,
-    /// Частка сусідніх пар `a[i] <= a[i+1]`.
+
     pub sorted_pair_ratio: f64,
-    /// Кількість строгих інверсій `i < j, a[i] > a[j]`.
+
     pub inversions: u64,
-    /// `inversions / (n(n-1)/2)`.
+
     pub inversion_ratio: f64,
 }
 
@@ -553,7 +453,6 @@ pub fn features_of_keys(keys: &[u32]) -> DataFeatures {
     }
 }
 
-/// Кількість строгих інверсій за O(n log n) (злиття).
 pub fn count_inversions(keys: &[u32]) -> u64 {
     let mut v = keys.to_vec();
     let mut buf = v.clone();
@@ -597,8 +496,6 @@ fn inv_rec(v: &mut [u32], buf: &mut [u32]) -> u64 {
     count
 }
 
-// ───────────────────────────── тести ─────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,9 +522,8 @@ mod tests {
     #[test]
     fn element_sizes() {
         assert_eq!(size_of::<Record128>(), 128);
-        assert_eq!(ElemType::Record128.wire_size(), 128);
-        assert_eq!(ElemType::U32.wire_size(), 4);
-        assert_eq!(ElemType::Pair.wire_size(), 12);
+        assert_eq!(ElemType::Record128.mem_size(), 128);
+        assert_eq!(ElemType::U32.mem_size(), 4);
     }
 
     #[test]
@@ -740,8 +636,17 @@ mod tests {
             let mut s = spec(50, default_segments(), None);
             s.elem = elem;
             let data = AnyData::generate(&s);
-            let json = data.to_json();
-            let back = AnyData::from_json(elem, &json).unwrap();
+            let back = match &data {
+                AnyData::U32(v) => {
+                    AnyData::U32(serde_json::from_slice(&serde_json::to_vec(v).unwrap()).unwrap())
+                }
+                AnyData::Pair(v) => {
+                    AnyData::Pair(serde_json::from_slice(&serde_json::to_vec(v).unwrap()).unwrap())
+                }
+                AnyData::Record(v) => AnyData::Record(
+                    serde_json::from_slice(&serde_json::to_vec(v).unwrap()).unwrap(),
+                ),
+            };
             assert_eq!(back.keys(), data.keys());
         }
     }

@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Прогін сценаріїв Q1-Q3 (зменшені версії) проти запущеного release-сервера.
-
-Використання: SORTLAB_BASE=http://127.0.0.1:3001 python3 run_experiments.py
-Результати (JSON) пишуться поруч із скриптом: q1-grid.json, q2-scaling.json, q3-elem.json.
-Сервер паралельно зберігає їх у runs/{id}/ (SORTLAB_RUNS_DIR).
-"""
 import json, os, time, urllib.request
 from pathlib import Path
 
@@ -60,7 +54,6 @@ def scaling_profiles():
     for pat, pert, lab in [("random", None, "random"), ("sorted", None, "sorted"),
                            ("reversed", None, "reversed"), ("nearly_sorted", 0.01, "nearly1"),
                            ("nearly_sorted", 0.05, "nearly5"), ("sorted", None, "runs16")]:
-        # runs16 реалізовано окремо нижче через run_length
         for n in (1000, 10000, 100000):
             s = spec("u32", n, pat, pert=pert)
             if lab == "runs16":

@@ -1,28 +1,20 @@
-//! Алгоритми сортування, інструментування (`Probe`) і реєстр алгоритмів.
-//!
-//! Усі власні реалізації узагальнені за `Probe`: з `NoProbe` компілятор повністю
-//! вбудовує порівняння (нульові накладні витрати, для таймінгу), а з `CountProbe`
-//! рахуються порівняння і переміщення (окремий прогін).
-
 use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
 use crate::data::Keyed;
 
-/// Insertion sort квадратичний, тому на великих n його не запускаємо.
 pub const INSERTION_MAX_N: usize = 50_000;
-/// Відрізки не довші за це значення quicksort досортовує вставками.
+
 const QUICK_CUTOFF: usize = 24;
 
 pub trait Probe {
     fn less<T: Keyed>(&mut self, a: &T, b: &T) -> bool;
     fn cmp<T: Keyed>(&mut self, a: &T, b: &T) -> Ordering;
-    /// Кількість записів елементів (своп = 2).
+
     fn moved(&mut self, n: u64);
 }
 
-/// Без лічильників: використовується для вимірювання часу.
 pub struct NoProbe;
 
 impl Probe for NoProbe {
@@ -38,7 +30,6 @@ impl Probe for NoProbe {
     fn moved(&mut self, _n: u64) {}
 }
 
-/// Рахує порівняння та переміщення.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CountProbe {
     pub comparisons: u64,
@@ -58,8 +49,6 @@ impl Probe for CountProbe {
         self.moves += n;
     }
 }
-
-// ───────────────────────────── реєстр ─────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -103,7 +92,6 @@ impl Algo {
         )
     }
 
-    /// Теоретична додаткова пам'ять (для таблиці в тексті; не вимірюється).
     pub fn extra_memory(self) -> &'static str {
         match self {
             Algo::Insertion | Algo::Heap => "O(1)",
@@ -112,7 +100,6 @@ impl Algo {
         }
     }
 
-    /// Чи можна порахувати переміщення (для обгорток std — ні).
     pub fn counts_moves(self) -> bool {
         !matches!(self, Algo::StdUnstable | Algo::StdStable)
     }
@@ -137,7 +124,6 @@ impl Algo {
     }
 }
 
-/// Перевіряє, що ключі результату збігаються з еталонним відсортованим масивом ключів.
 pub fn keys_match<T: Keyed>(result: &[T], reference: &[u32]) -> bool {
     result.len() == reference.len()
         && result
@@ -145,8 +131,6 @@ pub fn keys_match<T: Keyed>(result: &[T], reference: &[u32]) -> bool {
             .zip(reference.iter())
             .all(|(x, &k)| x.key() == k)
 }
-
-// ───────────────────────────── insertion sort ─────────────────────────────
 
 fn insertion<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     for i in 1..v.len() {
@@ -163,10 +147,6 @@ fn insertion<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     }
 }
 
-// ───────────────────────────── merge sort ─────────────────────────────
-
-/// Top-down merge sort. Буфер на n/2 елементів використовується повторно;
-/// стабільний (при рівності береться лівий елемент).
 fn merge_sort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     let n = v.len();
     if n < 2 {
@@ -208,13 +188,8 @@ fn ms<T: Keyed, P: Probe>(v: &mut [T], buf: &mut [T], p: &mut P) {
         k += 1;
         p.moved(1);
     }
-    // залишок правої половини вже на своєму місці
 }
 
-// ───────────────────────────── quicksort ─────────────────────────────
-
-/// Median-of-3, розбиття Хоара, рекурсія по меншій частині (стек O(log n)),
-/// малі відрізки досортовуються вставками.
 fn quicksort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     let mut v = v;
     loop {
@@ -224,7 +199,6 @@ fn quicksort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
             return;
         }
 
-        // впорядковуємо v[0] <= v[mid] <= v[n-1]; опорний — v[mid]
         let mid = n / 2;
         if p.less(&v[mid], &v[0]) {
             v.swap(mid, 0);
@@ -275,8 +249,6 @@ fn quicksort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     }
 }
 
-// ───────────────────────────── heapsort ─────────────────────────────
-
 fn sift_down<T: Keyed, P: Probe>(v: &mut [T], mut root: usize, end: usize, p: &mut P) {
     loop {
         let mut child = 2 * root + 1;
@@ -311,11 +283,6 @@ fn heapsort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     }
 }
 
-// ───────────────────────────── radix sort ─────────────────────────────
-
-/// LSD radix за байтами ключа: 4 стабільні проходи по 8 біт, без жодного
-/// порівняння (`comparisons` лишається 0 — це не-компараторне сортування).
-/// Буфер на n елементів; 4 проходи ping-pong завершуються у вихідному масиві.
 fn radix_sort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
     let n = v.len();
     if n < 2 {
@@ -343,11 +310,9 @@ fn radix_sort<T: Keyed, P: Probe>(v: &mut [T], p: &mut P) {
         p.moved(n as u64);
         std::mem::swap(&mut src, &mut dst);
     }
-    // після парної кількості проходів результат знову в `v` (src вказує туди)
+
     debug_assert!(std::ptr::eq(src.as_ptr(), v.as_ptr()));
 }
-
-// ───────────────────────────── тести ─────────────────────────────
 
 #[cfg(test)]
 mod tests {

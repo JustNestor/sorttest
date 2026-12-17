@@ -1,5 +1,4 @@
-// lib.ts: усі утиліти фронтенду в одному файлі.
-// Розділи: типи і клієнт API · форматування · специфікація і sweep-и · групування результатів · графіки.
+
 
 import * as echarts from 'echarts/core';
 import type { EChartsCoreOption } from 'echarts/core';
@@ -24,12 +23,9 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-// ═══════════════════════════ типи і клієнт API ═══════════════════════════
-// Типізований клієнт до axum-сервера. Типи дзеркалять DTO з src/api.rs.
 
 const BASE: string = import.meta.env.VITE_API_BASE ?? '';
 
-// ───────────────────────────── типи ─────────────────────────────
 
 export type Algo = 'insertion' | 'merge' | 'quick' | 'heap' | 'radix' | 'std_unstable' | 'std_stable';
 export type ElemType = 'u32' | 'pair' | 'record128';
@@ -76,14 +72,14 @@ export const ALGO_COLOR: Record<Algo, string> = {
   std_stable: '#f59e0b',
 };
 
-/** Сегмент у запиті і у відповіді. */
+
 export interface Segment {
   pattern: Pattern;
   fraction: number;
   run_length?: number | null;
 }
 
-/** Специфікація даних у запиті (поля з сервера за замовчуванням можна пропускати). */
+
 export interface DataSpec {
   elem: ElemType;
   n: number;
@@ -93,7 +89,7 @@ export interface DataSpec {
   seed?: number;
 }
 
-/** Специфікація у відповіді сервера (усі поля заповнені). */
+
 export interface ResolvedSpec {
   elem: ElemType;
   n: number;
@@ -232,7 +228,6 @@ export interface AlgorithmInfo {
   max_n: number | null;
 }
 
-// ───────────────────────────── запити ─────────────────────────────
 
 export class ApiError extends Error {
   constructor(
@@ -270,7 +265,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       message = j.message ?? message;
       requestId = j.request_id;
     } catch {
-      // тіло не JSON — лишаємо statusText
+
     }
     throw new ApiError(res.status, code, message, requestId);
   }
@@ -296,8 +291,6 @@ export const csvUrl = (id: string) => `${BASE}/api/experiments/${id}/results.csv
 export const jsonUrl = (id: string) => `${BASE}/api/experiments/${id}/results`;
 export const isActive = (s: JobState) => s === 'queued' || s === 'running';
 
-// ═══════════════════════════ форматування ═══════════════════════════
-// Форматування чисел для таблиць і підказок.
 
 export function fmtNs(ns: number | null | undefined): string {
   if (ns == null || !Number.isFinite(ns)) return '—';
@@ -325,9 +318,6 @@ export function fmtPct(ratio: number | null | undefined, digits = 1): string {
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-// ═══════════════════════════ специфікація даних і sweep-и ═══════════════════════════
-// Чернетка специфікації даних для форм, пресети та побудова sweep-ів профілів.
-
 
 export const PATTERN_LABEL: Record<Pattern, string> = {
   random: 'випадковий',
@@ -347,7 +337,6 @@ export const MAX_PROFILES = 2000;
 
 export const usesRuns = (p: Pattern) => p === 'sorted' || p === 'reversed';
 
-// ───────────────────────────── чернетка ─────────────────────────────
 
 export interface SegmentDraft {
   pattern: Pattern;
@@ -393,7 +382,7 @@ export function draftToSpec(d: SpecDraft): DataSpec {
   return spec;
 }
 
-/** Клієнтська перевірка (сервер все одно перевіряє повторно). */
+
 export function draftIssues(d: SpecDraft): string[] {
   const out: string[] = [];
   const n = Number(d.n);
@@ -428,7 +417,6 @@ export function draftIssues(d: SpecDraft): string[] {
   return out;
 }
 
-// ───────────────────────────── пресети патернів ─────────────────────────────
 
 export interface PatternPreset {
   id: string;
@@ -490,7 +478,6 @@ export function applyPreset(d: SpecDraft, preset: PatternPreset): void {
   if (preset.perturbation != null) d.perturbationPercent = preset.perturbation * 100;
 }
 
-// ───────────────────────────── розбір текстових списків ─────────────────────────────
 
 export function parseNumberList(text: string): number[] {
   return text
@@ -501,7 +488,7 @@ export function parseNumberList(text: string): number[] {
     .filter((x) => Number.isFinite(x) && Number.isInteger(x) && x >= 1);
 }
 
-/** Відсотки 0..100 (нуль дозволено). */
+
 export function parsePercentList(text: string): number[] {
   return text
     .split(/[\s,;]+/)
@@ -511,7 +498,7 @@ export function parsePercentList(text: string): number[] {
     .filter((x) => Number.isFinite(x) && x >= 0 && x <= 100);
 }
 
-/** `distinct`, `-` або `none` означають «без дублікатів» (null). */
+
 export function parseCardinalities(text: string): (number | null)[] {
   const out: (number | null)[] = [];
   for (const tok of text.split(/[\s,;]+/).map((s) => s.trim().toLowerCase())) {
@@ -525,7 +512,6 @@ export function parseCardinalities(text: string): (number | null)[] {
   return out;
 }
 
-// ───────────────────────────── sweep-и ─────────────────────────────
 
 export interface SweepConfig {
   elems: ElemType[];
@@ -537,11 +523,11 @@ export interface SweepConfig {
 
 export interface SweepResult {
   profiles: ProfileReq[];
-  /** Комбінації, які відкинуто (кардинальність більша за n, n поза межами). */
+
   skipped: number;
 }
 
-/** Декартів добуток: тип × розмір × патерн × кардинальність. */
+
 export function buildSweep(cfg: SweepConfig): SweepResult {
   const profiles: ProfileReq[] = [];
   let skipped = 0;
@@ -584,7 +570,7 @@ export interface GridConfig {
   seed: number;
 }
 
-/** Двовимірна сітка для карти переможців: кардинальність × частка відсортованого. */
+
 export function buildGrid(cfg: GridConfig): SweepResult {
   const profiles: ProfileReq[] = [];
   let skipped = 0;
@@ -622,11 +608,7 @@ export function buildGrid(cfg: GridConfig): SweepResult {
   return { profiles, skipped };
 }
 
-// ═══════════════════════════ групування результатів ═══════════════════════════
-// Групування клітинок результатів для графіків.
 
-
-/** Ключ «сімейства» профілів: усе, крім n і seed. */
 export function groupKey(s: ResolvedSpec): string {
   const nearly = s.segments.some((x) => x.pattern === 'nearly_sorted');
   return JSON.stringify([
@@ -652,7 +634,7 @@ export function groupLabel(s: ResolvedSpec): string {
   return `${ELEM_LABEL[s.elem]} · ${segs}${nearly} · ${card}`;
 }
 
-/** Профіль підходить для карти «кардинальність × відсортованість»: лише sorted/random без серій. */
+
 export function isGridCell(c: CellResult): boolean {
   return c.spec.segments.every(
     (s) => (s.pattern === 'sorted' || s.pattern === 'random') && !s.run_length,
@@ -666,8 +648,6 @@ export function sortedPct(c: CellResult): number {
   return Math.round(f * 100);
 }
 
-
-// ═══════════════════════════ сценарії дослідницьких питань ═══════════════════════════
 
 export interface Scenario {
   id: string;
@@ -700,7 +680,7 @@ export const SCENARIOS: Scenario[] = [
   },
 ];
 
-/** Короткий опис набору профілів: «48 профілів: 2 типи × 4 n × 5 патернів × 3 k». */
+
 export function profileSummary(specs: { elem: ElemType; n: number; cardinality?: number | null; segments?: { pattern: Pattern; fraction: number }[] }[]): string {
   if (!specs.length) return 'профілів немає';
   const uniq = (xs: (string | number)[]) => [...new Set(xs)];
@@ -717,7 +697,7 @@ export function profileSummary(specs: { elem: ElemType; n: number; cardinality?:
   return parts.join(' · ');
 }
 
-/** Markdown-зведення клітинок (для вставки в текст курсової). */
+
 export function markdownSummary(cells: CellResult[]): string {
   const lines = ['# SortLab — зведення результатів', '',
     '| Профіль | n | Переможець | × відносно бази | Медіана переможця |', '|---|---|---|---|---|'];
@@ -730,7 +710,7 @@ export function markdownSummary(cells: CellResult[]): string {
   return lines.join('\n') + '\n';
 }
 
-/** Завантажує PNG активного ECharts-графіка (шукає `data-chart="<name>"`). */
+
 export function downloadChartPng(name: string, file: string): boolean {
   const el = document.querySelector(`[data-chart="${name}"]`);
   const inst = el ? echarts.getInstanceByDom(el as HTMLElement) : undefined;
@@ -740,7 +720,6 @@ export function downloadChartPng(name: string, file: string): boolean {
   return true;
 }
 
-// ═══════════════════════════ графіки (Svelte action) ═══════════════════════════
 
 export type ChartOption = Record<string, unknown>;
 
@@ -748,7 +727,7 @@ function withDefaults(option: ChartOption): EChartsCoreOption {
   return { backgroundColor: 'transparent', animation: false, ...option } as EChartsCoreOption;
 }
 
-/** `<div use:chart={option}>`: створює екземпляр ECharts, оновлює його при зміні option. */
+
 export function chart(node: HTMLElement, option: ChartOption | null) {
   const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const inst = echarts.init(node, dark ? 'dark' : undefined);

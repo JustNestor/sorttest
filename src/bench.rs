@@ -1,6 +1,3 @@
-//! Вимірювання: таймінг, лічильники, статистика, правило переможця.
-//! Нічого про HTTP і файли.
-
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -22,7 +19,7 @@ const BOOT_SEED: u64 = 0x5EED_B007;
 pub struct RunOpts {
     pub repeats: usize,
     pub warmup: usize,
-    /// Алгоритм, відносно якого рахується прискорення.
+
     pub baseline: Algo,
 }
 
@@ -58,9 +55,6 @@ impl RunOpts {
     }
 }
 
-// ───────────────────────────── статистика ─────────────────────────────
-
-/// Лінійно інтерполований квантиль відсортованого масиву.
 pub fn quantile(sorted: &[f64], q: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -81,7 +75,6 @@ fn median_in_place(buf: &mut [f64]) -> f64 {
     quantile(buf, 0.5)
 }
 
-/// 95% bootstrap-інтервал медіани (детермінований: фіксований seed).
 pub fn bootstrap_median_ci(samples: &[f64]) -> (f64, f64) {
     match samples.len() {
         0 => return (0.0, 0.0),
@@ -101,7 +94,6 @@ pub fn bootstrap_median_ci(samples: &[f64]) -> (f64, f64) {
     (quantile(&medians, 0.025), quantile(&medians, 0.975))
 }
 
-/// 95% bootstrap-інтервал відношення медіан `num / den`.
 pub fn bootstrap_ratio_ci(num: &[f64], den: &[f64]) -> (f64, f64) {
     if num.is_empty() || den.is_empty() {
         return (0.0, 0.0);
@@ -170,7 +162,6 @@ pub fn summarize(samples: &[f64]) -> Summary {
     }
 }
 
-/// `comparisons / (n · log2 n)`, лише для `n >= 2`.
 pub fn norm_comparisons(comparisons: u64, n: usize) -> Option<f64> {
     if n < 2 {
         None
@@ -179,12 +170,10 @@ pub fn norm_comparisons(comparisons: u64, n: usize) -> Option<f64> {
     }
 }
 
-// ───────────────────────────── результати ─────────────────────────────
-
 #[derive(Clone, Debug, Serialize)]
 pub struct AlgoResult {
     pub algorithm: Algo,
-    /// Причина, чому алгоритм не міряли.
+
     pub skipped: Option<String>,
     pub time_ns: Option<Summary>,
     pub ns_per_elem: Option<f64>,
@@ -192,7 +181,7 @@ pub struct AlgoResult {
     pub comparisons: Option<u64>,
     pub comparisons_norm: Option<f64>,
     pub moves: Option<u64>,
-    /// `медіана(baseline) / медіана(алгоритм)`: > 1 означає швидше за baseline.
+
     pub speedup: Option<f64>,
     pub speedup_ci: Option<(f64, f64)>,
 }
@@ -224,12 +213,10 @@ pub enum Outcome {
 #[derive(Clone, Debug, Serialize)]
 pub struct Verdict {
     pub outcome: Outcome,
-    /// Один алгоритм при `Winner`; усі, чиї інтервали перетинаються з найкращим, при `Tie`.
+
     pub algorithms: Vec<Algo>,
 }
 
-/// Переможець — найменша медіана, але лише якщо її 95% CI не перетинається
-/// з CI другого місця. Інакше «нічия» між усіма, чиї CI перетинаються з найкращим.
 pub fn pick_winner(results: &[AlgoResult]) -> Option<Verdict> {
     let mut timed: Vec<(Algo, &Summary)> = results
         .iter()
@@ -266,10 +253,6 @@ pub struct CellResult {
     pub verdict: Option<Verdict>,
 }
 
-// ───────────────────────────── вимірювання ─────────────────────────────
-
-/// Час сортування (нс) для `repeats` запусків. Клонування масиву поза таймером;
-/// вхід і вихід позначені `black_box`, щоб компілятор не прибрав сортування.
 pub fn time_sort<T: Keyed>(algo: Algo, template: &[T], warmup: usize, repeats: usize) -> Vec<f64> {
     for _ in 0..warmup {
         let mut d = black_box(template.to_vec());
@@ -307,7 +290,6 @@ fn measure<T: Keyed>(
         }
     }
 
-    // 1) прогін з лічильниками + перевірка коректності (не для таймінгу)
     let mut work = data.to_vec();
     let mut probe = CountProbe::default();
     algo.sort(&mut work, &mut probe);
@@ -321,7 +303,6 @@ fn measure<T: Keyed>(
         res.moves = Some(probe.moves);
     }
 
-    // 2) прогони без лічильників для часу
     let samples = time_sort(algo, data, opts.warmup, opts.repeats);
     let summary = summarize(&samples);
     res.ns_per_elem = Some(summary.median / n as f64);
@@ -330,7 +311,6 @@ fn measure<T: Keyed>(
     (res, Some(work))
 }
 
-/// Вимірює один алгоритм на наборі будь-якого типу. Повертає також відсортований набір.
 pub fn measure_any(
     data: &AnyData,
     algo: Algo,
@@ -371,7 +351,6 @@ fn fill_speedups(results: &mut [AlgoResult], baseline: Algo) {
     }
 }
 
-/// Одна «клітинка» експерименту: профіль даних × набір алгоритмів.
 pub fn run_cell(spec: &DataSpec, algos: &[Algo], opts: &RunOpts) -> CellResult {
     let data = AnyData::generate(spec);
     let features = data.features();
@@ -396,8 +375,6 @@ pub fn run_cell(spec: &DataSpec, algos: &[Algo], opts: &RunOpts) -> CellResult {
         verdict,
     }
 }
-
-// ───────────────────────────── тести ─────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -496,7 +473,6 @@ mod tests {
         for r in &cell.results {
             assert!(r.skipped.is_none(), "{:?}", r.algorithm);
             if r.algorithm == Algo::Radix {
-                // не-компараторне сортування: порівнянь немає взагалі
                 assert_eq!(r.comparisons, Some(0));
                 assert_eq!(r.moves, Some(4 * 500));
             } else {

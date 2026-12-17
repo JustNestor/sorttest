@@ -1,5 +1,3 @@
-//! Інтеграційні тести API: сервер викликається як чорна скринька через `oneshot`.
-
 use std::time::Duration;
 
 use axum::body::Body;
@@ -7,12 +5,9 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use sortlab::api::{decode_frame, encode_frame, router, AppState, MAX_BODY};
-use sortlab::data::{default_segments, AnyData, DataSpec, ElemType};
+use sortlab::api::{router, AppState, MAX_BODY};
 use sortlab::jobs::JobManager;
 use tower::ServiceExt;
-
-// ───────────────────────────── helpers ─────────────────────────────
 
 fn app() -> Router {
     router(AppState {
@@ -85,8 +80,6 @@ async fn wait_for_end(app: &Router, id: &str) -> Value {
     panic!("experiment did not finish in time");
 }
 
-// ───────────────────────────── прості ендпоінти ─────────────────────────────
-
 #[tokio::test]
 async fn health_is_ok() {
     let app = app();
@@ -118,8 +111,6 @@ async fn unknown_route_is_json_404() {
     assert_error(s, &b, StatusCode::NOT_FOUND, "not_found");
 }
 
-// ───────────────────────────── /api/data/features ─────────────────────────────
-
 #[tokio::test]
 async fn features_are_deterministic() {
     let app = app();
@@ -146,25 +137,20 @@ async fn invalid_specs_are_rejected() {
     let app = app();
     let post = |body: Value| json_req(Method::POST, "/api/data/features", &body);
 
-    // сума часток != 1
     let bad_sum = json!({ "elem": "u32", "n": 100,
         "segments": [{ "pattern": "random", "fraction": 0.5 }] });
     let (s, _, b) = send(&app, post(bad_sum)).await;
     assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 
-    // n < 2
     let (s, _, b) = send(&app, post(small_spec(1))).await;
     assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 
-    // невідомий тип елемента
     let (s, _, b) = send(&app, post(json!({ "elem": "f64", "n": 10 }))).await;
     assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 
-    // невідоме поле
     let (s, _, b) = send(&app, post(json!({ "elem": "u32", "n": 10, "typo": 1 }))).await;
     assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 
-    // кардинальність більша за n -> 422
     let (s, _, b) = send(
         &app,
         post(json!({ "elem": "u32", "n": 10, "cardinality": 11 })),
@@ -172,11 +158,9 @@ async fn invalid_specs_are_rejected() {
     .await;
     assert_error(s, &b, StatusCode::UNPROCESSABLE_ENTITY, "unprocessable");
 
-    // надто великий n -> 422
     let (s, _, b) = send(&app, post(small_spec(9_999_999_999))).await;
     assert_error(s, &b, StatusCode::UNPROCESSABLE_ENTITY, "unprocessable");
 
-    // зламаний JSON
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/data/features")
@@ -199,8 +183,6 @@ async fn oversized_body_is_413() {
     let (s, _, b) = send(&app, req).await;
     assert_error(s, &b, StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large");
 }
-
-// ───────────────────────────── /api/sort ─────────────────────────────
 
 #[tokio::test]
 async fn sort_with_json_spec() {
@@ -249,126 +231,26 @@ async fn sort_rejects_bad_requests() {
     let (s, _, b) = send(&app, json_req(Method::POST, "/api/sort", &both)).await;
     assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 
-    // insertion sort не запускається на надто великому n -> 422
     let big = json!({ "algorithm": "insertion", "spec": small_spec(60_000), "repeats": 1 });
     let (s, _, b) = send(&app, json_req(Method::POST, "/api/sort", &big)).await;
     assert_error(s, &b, StatusCode::UNPROCESSABLE_ENTITY, "unprocessable");
 
-    // text/plain -> 415
-    let req = Request::builder()
-        .method(Method::POST)
-        .uri("/api/sort")
-        .header(header::CONTENT_TYPE, "text/plain")
-        .body(Body::from("hello"))
-        .unwrap();
-    let (s, _, b) = send(&app, req).await;
-    assert_error(
-        s,
-        &b,
-        StatusCode::UNSUPPORTED_MEDIA_TYPE,
-        "unsupported_media_type",
-    );
-}
-
-#[tokio::test]
-async fn binary_round_trip_for_every_element_type() {
-    let app = app();
-    for elem in [ElemType::U32, ElemType::Pair, ElemType::Record128] {
-        let spec = DataSpec {
-            elem,
-            n: 3000,
-            segments: default_segments(),
-            cardinality: Some(50),
-            perturbation_ratio: 0.0,
-            seed: 9,
-        };
-        let data = AnyData::generate(&spec);
+    for content_type in ["text/plain", "application/octet-stream"] {
         let req = Request::builder()
             .method(Method::POST)
-            .uri("/api/sort?algorithm=heap&repeats=1&warmup=0")
-            .header(header::CONTENT_TYPE, "application/octet-stream")
-            .header(header::ACCEPT, "application/octet-stream")
-            .body(Body::from(encode_frame(&data)))
-            .unwrap();
-        let (s, h, b) = send(&app, req).await;
-        assert_eq!(
-            s,
-            StatusCode::OK,
-            "{elem:?}: {}",
-            String::from_utf8_lossy(&b)
-        );
-        assert!(h.contains_key("x-sortlab-comparisons"));
-        assert_eq!(h["x-sortlab-n"], "3000");
-
-        let sorted = decode_frame(&b).unwrap();
-        assert_eq!(sorted.elem(), elem);
-        let keys = sorted.keys();
-        assert!(keys.windows(2).all(|w| w[0] <= w[1]), "{elem:?}");
-        let mut expected = data.keys();
-        expected.sort_unstable();
-        assert_eq!(keys, expected);
-    }
-}
-
-#[tokio::test]
-async fn binary_request_can_return_json_metrics() {
-    let app = app();
-    let data = AnyData::U32((0..500).rev().collect());
-    let req = Request::builder()
-        .method(Method::POST)
-        .uri("/api/sort?algorithm=quick&repeats=1&warmup=0")
-        .header(header::CONTENT_TYPE, "application/octet-stream")
-        .body(Body::from(encode_frame(&data)))
-        .unwrap();
-    let (s, _, b) = send(&app, req).await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(parse(&b)["algorithm"], "quick");
-}
-
-#[tokio::test]
-async fn corrupted_binary_frames_are_rejected() {
-    let app = app();
-    let frame = encode_frame(&AnyData::U32(vec![3, 1, 2, 5, 4]));
-
-    let mut truncated = frame.clone();
-    truncated.pop();
-    let mut bad_magic = frame.clone();
-    bad_magic[0] = b'X';
-    let mut bad_version = frame.clone();
-    bad_version[3] = 99;
-    let mut bad_type = frame.clone();
-    bad_type[4] = 42;
-
-    for (name, body) in [
-        ("truncated", truncated),
-        ("bad magic", bad_magic),
-        ("bad version", bad_version),
-        ("bad type", bad_type),
-        ("too short", vec![1, 2, 3]),
-    ] {
-        let req = Request::builder()
-            .method(Method::POST)
-            .uri("/api/sort?algorithm=merge")
-            .header(header::CONTENT_TYPE, "application/octet-stream")
-            .body(Body::from(body))
+            .uri("/api/sort")
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::from("hello"))
             .unwrap();
         let (s, _, b) = send(&app, req).await;
-        assert_eq!(s, StatusCode::BAD_REQUEST, "{name}");
-        assert_eq!(parse(&b)["code"], "bad_request", "{name}");
+        assert_error(
+            s,
+            &b,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+        );
     }
-
-    // відсутній параметр algorithm
-    let req = Request::builder()
-        .method(Method::POST)
-        .uri("/api/sort")
-        .header(header::CONTENT_TYPE, "application/octet-stream")
-        .body(Body::from(frame))
-        .unwrap();
-    let (s, _, b) = send(&app, req).await;
-    assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
 }
-
-// ───────────────────────────── експерименти ─────────────────────────────
 
 fn tiny_plan() -> Value {
     json!({
@@ -424,7 +306,6 @@ async fn experiment_lifecycle() {
     assert_eq!(csv.lines().count(), 1 + 3 * 3);
     assert!(csv.contains("\"pair, few keys\""));
 
-    // завершену задачу DELETE прибирає
     let (s, _, _) = send(&app, delete_req(&format!("/api/experiments/{id}"))).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, _, b) = send(&app, get_req(&format!("/api/experiments/{id}"))).await;
@@ -490,18 +371,15 @@ async fn second_experiment_while_busy_is_409_and_cancel_works() {
     assert_eq!(s, StatusCode::ACCEPTED);
     let id = parse(&b)["id"].as_str().unwrap().to_string();
 
-    // поки задача виконується: і другий експеримент, і синхронний вимір дають 409
     let (s, _, b) = send(&app, json_req(Method::POST, "/api/experiments", &plan)).await;
     assert_error(s, &b, StatusCode::CONFLICT, "conflict");
     let sort = json!({ "algorithm": "merge", "spec": small_spec(100), "repeats": 1 });
     let (s, _, b) = send(&app, json_req(Method::POST, "/api/sort", &sort)).await;
     assert_error(s, &b, StatusCode::CONFLICT, "conflict");
 
-    // результати недоступні, доки задача активна
     let (s, _, _) = send(&app, get_req(&format!("/api/experiments/{id}/results"))).await;
     assert!(s == StatusCode::CONFLICT || s == StatusCode::OK);
 
-    // скасування: 202, якщо ще виконується, інакше задача вже завершилась
     let (s, _, _) = send(&app, delete_req(&format!("/api/experiments/{id}"))).await;
     assert!(
         s == StatusCode::ACCEPTED || s == StatusCode::NO_CONTENT,
@@ -514,9 +392,6 @@ async fn second_experiment_while_busy_is_409_and_cancel_works() {
     }
 }
 
-// ───────────────────────────── детермінізм і golden ─────────────────────────────
-
-/// Лише детерміновані поля: ознаки даних і лічильники (без часів).
 async fn deterministic_projection(app: &Router) -> Value {
     let (s, _, b) = send(
         app,
@@ -560,8 +435,6 @@ async fn same_plan_gives_same_features_and_counters() {
     assert_eq!(first, second);
 }
 
-/// Golden-файл створюється при першому запуску (або з `UPDATE_GOLDEN=1`),
-/// далі будь-яка зміна детермінованої поведінки видна як розбіжність.
 #[tokio::test]
 async fn golden_projection() {
     let app = app();
@@ -583,33 +456,4 @@ async fn golden_projection() {
             eprintln!("golden file written to {path}");
         }
     }
-}
-
-// ───────────────────────────── transport bench ─────────────────────────────
-
-#[tokio::test]
-async fn transport_bench_compares_formats() {
-    let app = app();
-    let body = json!({ "spec": { "elem": "record128", "n": 500, "seed": 3 }, "repeats": 2 });
-    let (s, _, b) = send(&app, json_req(Method::POST, "/api/transport/bench", &body)).await;
-    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
-    let v = parse(&b);
-    assert_eq!(v["n"], 500);
-    // бінарний: 16 байт заголовка + 500 * 128
-    assert_eq!(v["binary"]["bytes"], 16 + 500 * 128);
-    assert!(v["json"]["bytes"].as_u64().unwrap() > v["binary"]["bytes"].as_u64().unwrap());
-    assert!(v["size_ratio_json_over_binary"].as_f64().unwrap() > 1.0);
-    assert_eq!(v["sort_algorithm"], "std_unstable");
-}
-
-#[tokio::test]
-async fn transport_bench_rejects_bad_input() {
-    let app = app();
-    let zero = json!({ "spec": small_spec(100), "repeats": 0 });
-    let (s, _, b) = send(&app, json_req(Method::POST, "/api/transport/bench", &zero)).await;
-    assert_error(s, &b, StatusCode::BAD_REQUEST, "bad_request");
-
-    let big = json!({ "spec": { "elem": "record128", "n": 1_000_000 } });
-    let (s, _, b) = send(&app, json_req(Method::POST, "/api/transport/bench", &big)).await;
-    assert_error(s, &b, StatusCode::UNPROCESSABLE_ENTITY, "unprocessable");
 }
